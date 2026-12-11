@@ -106,6 +106,41 @@ def _builtin_lines():
             for sp, shot, display, tts, stab, speed in ma.LINES]
 
 
+def _gemini_models_list(key, urllib_request):
+    """Google /v1beta/models listesinden generateContent destekleyen aktif modeller (flash/gemma oncelikli)."""
+    out = []
+    try:
+        req = urllib_request.Request(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": key,
+                     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"})
+        with urllib_request.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read())
+        for m in data.get("models", []):
+            if "generateContent" not in (m.get("supportedGenerationMethods") or []):
+                continue
+            nm = (m.get("name") or "").replace("models/", "")
+            if nm:
+                out.append(nm)
+    except Exception:
+        pass
+
+    def _rk(nm):
+        low = nm.lower()
+        if nm == "gemini-flash-latest":
+            return (0, low)
+        if "flash" in low and "image" not in low and "preview" not in low:
+            return (1, low)
+        if "flash" in low:
+            return (2, low)
+        if "gemma" in low:
+            return (3, low)
+        return (4, low)
+
+    out.sort(key=_rk)
+    return out
+
+
 def groq_senaryo_uret(bolum_no, guest_name=None):
     """Birincil senaryo yazici: Groq (llama-3.3-70b-versatile).
 
@@ -120,8 +155,7 @@ def groq_senaryo_uret(bolum_no, guest_name=None):
         return None
     # Istenen model birincil; Groq'da yoksa/kaldirildiysa guncel modellere dus
     _primary = env.get("GROQ_MODEL") or "llama-3.3-70b-versatile"
-    _candidates = [_primary] + [m for m in ("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
-                                if m != _primary]
+    _candidates = [_primary]  # 1. sira: yalniz Groq llama; hata -> Gemini kesif -> OpenRouter free
     model = _primary
     expected = _builtin_lines()
     locked = [{"speaker": d["speaker"], "shot": d["shot"], "text": d["text"]} for d in expected]
@@ -181,7 +215,9 @@ def groq_senaryo_uret(bolum_no, guest_name=None):
         _gk = env.get("GEMINI_API_KEY")
         if _gk:
             import urllib.request as _ur2
-            for _gm in dict.fromkeys([env.get("GEMINI_MODEL") or "gemini-3-flash-preview", "gemma-4-31b-it"]):
+            _gmodels = list(dict.fromkeys([(env.get("GEMINI_MODEL") or "gemini-flash-latest"), "gemini-flash-latest"]
+                                           + _gemini_models_list(_gk, _ur2) + ["gemma-4-31b-it"]))[:8]
+            for _gm in _gmodels:
                 try:
                     _body = {"contents": [{"parts": [{"text": prompt}]}],
                              "generationConfig": {"responseMimeType": "application/json",
@@ -205,8 +241,32 @@ def groq_senaryo_uret(bolum_no, guest_name=None):
                 except Exception as _ge:
                     last_err = _ge
                     continue
+        if not lines and env.get("OPENROUTER_API_KEY"):
+            try:
+                import urllib.request as _ur3
+                _obody = {"model": "openrouter/free",
+                          "messages": [{"role": "system", "content": "Sadece gecerli JSON dondur."},
+                                       {"role": "user", "content": prompt}],
+                          "temperature": 0.7, "max_tokens": 4096}
+                _oreq = _ur3.Request(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    data=json.dumps(_obody).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {env.get('OPENROUTER_API_KEY')}",
+                             "Content-Type": "application/json",
+                             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"},
+                    method="POST")
+                with _ur3.urlopen(_oreq, timeout=180) as _or:
+                    _oresp = json.loads(_or.read())
+                _txt = _oresp["choices"][0]["message"]["content"]
+                _s, _e = _txt.find("{"), _txt.rfind("}")
+                _parsed = json.loads(_txt[_s:_e + 1]) if _s >= 0 else {}
+                lines = _parsed.get("lines") or _parsed.get("senaryo") or []
+                if lines:
+                    model = "openrouter/free"
+            except Exception as _oe:
+                last_err = _oe
         if not lines:
-            print(f"Groq+Gemini basarisiz ({last_err}); builtin senaryoya dusuluyor.")
+            print(f"Groq+Gemini+OpenRouter basarisiz ({last_err}); builtin senaryoya dusuluyor.")
             return None
     # --- dogrulama: speaker/shot/text kilitli metinle birebir (konuk eki haric) ---
     if len(lines) != len(expected):

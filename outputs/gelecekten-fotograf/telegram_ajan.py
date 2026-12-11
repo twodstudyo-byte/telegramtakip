@@ -62,7 +62,8 @@ def env_cfg():
         "groq": env.get("GROQ_API_KEY", ""),
         "groq_model": env.get("GROQ_MODEL") or "llama-3.3-70b-versatile",
         "gemini": env.get("GEMINI_API_KEY", ""),
-        "gemini_model": env.get("GEMINI_MODEL") or "gemini-3-flash-preview",
+        "gemini_model": env.get("GEMINI_MODEL") or "gemini-flash-latest",
+        "openrouter": env.get("OPENROUTER_API_KEY", ""),
     }
 
 
@@ -309,7 +310,7 @@ SYSTEM_PROMPT = (
 def llm_turn_groq(cfg, user_text):
     key = cfg["groq"]
     primary = cfg["groq_model"]
-    candidates = [primary] + [m for m in ("qwen/qwen3.8-27b", "openai/gpt-oss-120b") if m != primary]
+    candidates = [primary]  # 1. sira: yalniz Groq llama; hata -> Gemini kesif -> OpenRouter free
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_text}]
     last_err = None
@@ -317,8 +318,8 @@ def llm_turn_groq(cfg, user_text):
         msgs = list(messages)
         try:
             for _ in range(15):  # max_steps: dosya listeleme/okuma zincirleri icin genisletildi
-                # Gecmisi siskin tutma: sistem + son 6 mesaj (Groq 429 limitine takilmamak icin)
-                _send_msgs = ([msgs[0]] + msgs[1:][-6:]) if len(msgs) > 7 else msgs
+                # Gecmisi siskin tutma: sistem ozeti + son 4 mesaj (Groq 429 limitine takilmamak icin)
+                _send_msgs = ([msgs[0]] + msgs[1:][-4:]) if len(msgs) > 5 else msgs
                 body = {"model": model, "messages": _send_msgs, "tools": TOOL_SCHEMAS,
                         "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
                 r = requests.post("https://api.groq.com/openai/v1/chat/completions",
@@ -352,8 +353,81 @@ def llm_turn_groq(cfg, user_text):
     raise RuntimeError(f"Groq basarisiz: {last_err}")
 
 
+_GEMINI_CACHE = {}
+
+
+def _gemini_models(key):
+    """Google /v1beta/models listesinden generateContent destekleyen aktif modelleri kesfeder."""
+    if key in _GEMINI_CACHE:
+        return _GEMINI_CACHE[key]
+    out = []
+    try:
+        r = requests.get("https://generativelanguage.googleapis.com/v1beta/models",
+                         headers={"x-goog-api-key": key, "User-Agent": UA}, timeout=60)
+        r.raise_for_status()
+        for m in r.json().get("models", []):
+            if "generateContent" not in (m.get("supportedGenerationMethods") or []):
+                continue
+            name = (m.get("name") or "").replace("models/", "")
+            if name:
+                out.append(name)
+    except Exception as e:
+        print("Gemini model kesfi basarisiz:", e, flush=True)
+
+    def _rank(nm):
+        low = nm.lower()
+        if nm == "gemini-flash-latest":
+            return (0, low)
+        if "flash" in low and "image" not in low and "preview" not in low:
+            return (1, low)
+        if "flash" in low:
+            return (2, low)
+        if "gemma" in low:
+            return (3, low)
+        return (4, low)
+
+    out.sort(key=_rank)
+    _GEMINI_CACHE[key] = out
+    return out
+
+
+def llm_turn_openrouter(cfg, user_text):
+    """3. sira yedek: OpenRouter ucretsiz model (openrouter/free), tool-calling destekli."""
+    key = cfg["openrouter"]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_text}]
+    for _ in range(15):
+        _send = ([messages[0]] + messages[1:][-4:]) if len(messages) > 5 else messages
+        body = {"model": "openrouter/free", "messages": _send, "tools": TOOL_SCHEMAS,
+                "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
+        r = requests.post("https://openrouter.ai/api/v1/chat/completions",
+                          data=json.dumps(body).encode("utf-8"),
+                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                   "User-Agent": UA}, timeout=180)
+        r.raise_for_status()
+        msg = r.json()["choices"][0]["message"]
+        calls = msg.get("tool_calls") or []
+        if not calls:
+            return msg.get("content") or "Tamam."
+        messages.append(msg)
+        for call in calls:
+            fn = call.get("function") or {}
+            try:
+                args = json.loads(fn.get("arguments") or "{}")
+            except Exception:
+                args = {}
+            try:
+                result = TOOL_EXEC[fn.get("name")](args)
+            except Exception as e:
+                result = f"HATA: {e}"
+            messages.append({"role": "tool", "tool_call_id": call.get("id"),
+                             "content": str(result)[:12000]})
+    return "Ajan dongusu sinirina ulasti (15 adim)."
+
+
 def llm_turn_gemini(cfg, user_text):
-    _models = list(dict.fromkeys([cfg.get("gemini_model") or "gemini-3-flash-preview", "gemma-4-31b-it"]))
+    _preferred = cfg.get("gemini_model") or "gemini-flash-latest"
+    _models = list(dict.fromkeys([_preferred, "gemini-flash-latest"] + _gemini_models(key) + ["gemma-4-31b-it"]))[:8]
     model = _models[0]
     key = cfg["gemini"]
     talks = []
@@ -402,17 +476,28 @@ def llm_turn_gemini(cfg, user_text):
 
 
 def llm_turn(cfg, user_text):
+    """Sessiz coklu-model zinciri: Groq -> Gemini (otomatik kesif) -> OpenRouter (free)."""
+    errs = []
     if cfg.get("groq"):
         try:
             return llm_turn_groq(cfg, user_text)
         except Exception as e:
-            # 429 / kota dolumu dahil her Groq hatasinda Gemini'ye otomatik gecis
-            print(f"Groq basarisiz ({e}); Gemini ({cfg.get('gemini_model')}) fallback deneniyor...", flush=True)
-            if not cfg.get("gemini"):
-                raise
+            errs.append(f"Groq: {e}")
+            print(f"Groq basarisiz ({e}); Gemini'ye geciliyor...", flush=True)
     if cfg.get("gemini"):
-        return llm_turn_gemini(cfg, user_text)
-    return ("HATA: GROQ_API_KEY ve GEMINI_API_KEY yok. .env'e birini ekle.")
+        try:
+            return llm_turn_gemini(cfg, user_text)
+        except Exception as e:
+            errs.append(f"Gemini: {e}")
+            print(f"Gemini basarisiz ({e}); OpenRouter'a geciliyor...", flush=True)
+    if cfg.get("openrouter"):
+        try:
+            return llm_turn_openrouter(cfg, user_text)
+        except Exception as e:
+            errs.append(f"OpenRouter: {e}")
+            print(f"OpenRouter basarisiz ({e})", flush=True)
+    return ("Su an tum yapay zeka saglayicilari mesgul (Groq/Gemini/OpenRouter). "
+            "Bir dakika sonra tekrar yazar misin?")
 
 
 # ---------------- yorum hatti ----------------
