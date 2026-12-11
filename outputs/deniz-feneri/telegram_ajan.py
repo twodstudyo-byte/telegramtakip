@@ -59,11 +59,11 @@ def env_cfg():
     return {
         "token": env.get("TELEGRAM_BOT_TOKEN", ""),
         "admin": str(env.get("TELEGRAM_ADMIN_ID", "")).strip(),
-        "groq": env.get("GROQ_API_KEY", ""),
+        "groq": env.get("GROQ_API_KEY", "").strip(),
         "groq_model": env.get("GROQ_MODEL") or "llama-3.3-70b-versatile",
-        "gemini": env.get("GEMINI_API_KEY", ""),
-        "gemini_model": env.get("GEMINI_MODEL") or "gemini-flash-latest",
-        "openrouter": env.get("OPENROUTER_API_KEY", ""),
+        "gemini": env.get("GEMINI_API_KEY", "").strip(),
+        "gemini_model": env.get("GEMINI_MODEL") or "gemini-2.5-flash-lite",
+        "openrouter": env.get("OPENROUTER_API_KEY", "").strip(),
     }
 
 
@@ -309,7 +309,7 @@ if _prompt_token_estimate() > 800:  # guvenlik: sistem metnini kisalt
 
 
 def llm_turn_groq(cfg, user_text):
-    key = cfg["groq"]
+    key = (cfg.get("groq") or "").strip()
     primary = cfg["groq_model"]
     candidates = [primary]  # 1. sira: yalniz Groq llama; hata -> Gemini kesif -> OpenRouter free
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
@@ -393,44 +393,66 @@ def _gemini_models(key):
 
 
 def llm_turn_openrouter(cfg, user_text):
-    """3. sira yedek: OpenRouter ucretsiz model (openrouter/free), tool-calling destekli."""
-    key = cfg["openrouter"]
-    messages = [{"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_text}]
-    for _ in range(15):
-        _send = ([messages[0]] + messages[1:][-4:]) if len(messages) > 5 else messages
-        body = {"model": "openrouter/free", "messages": _send, "tools": TOOL_SCHEMAS,
-                "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
-        r = requests.post("https://openrouter.ai/api/v1/chat/completions",
-                          data=json.dumps(body).encode("utf-8"),
-                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                   "User-Agent": UA}, timeout=180)
-        r.raise_for_status()
-        msg = r.json()["choices"][0]["message"]
-        calls = msg.get("tool_calls") or []
-        if not calls:
-            return msg.get("content") or "Tamam."
-        messages.append(msg)
-        for call in calls:
-            fn = call.get("function") or {}
-            try:
-                args = json.loads(fn.get("arguments") or "{}")
-            except Exception:
-                args = {}
-            try:
-                result = TOOL_EXEC[fn.get("name")](args)
-            except Exception as e:
-                result = f"HATA: {e}"
-            messages.append({"role": "tool", "tool_call_id": call.get("id"),
-                             "content": str(result)[:12000]})
-    return "Ajan dongusu sinirina ulasti (15 adim)."
+    """3. sira yedek: OpenRouter ucretsiz modeller; 400 donerse tools'suz metin olarak tekrar dener."""
+    key = (cfg.get("openrouter") or "").strip()
+    models = ["nvidia/nemotron-3-super-120b-a12b:free", "qwen/qwen3-coder:free", "openrouter/free"]
+    last_err = None
+    for model in models:
+        messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_text}]
+        try:
+            for _ in range(15):
+                _send = ([messages[0]] + messages[1:][-4:]) if len(messages) > 5 else messages
+                body = {"model": model, "messages": _send, "tools": TOOL_SCHEMAS,
+                        "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
+                try:
+                    r = requests.post("https://openrouter.ai/api/v1/chat/completions",
+                                      data=json.dumps(body).encode("utf-8"),
+                                      headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                               "User-Agent": UA}, timeout=180)
+                    r.raise_for_status()
+                except requests.HTTPError as he:
+                    if he.response is not None and he.response.status_code == 400:
+                        # araclar reddedildi: tools'suz normal metin yaniti olarak tekrar dene
+                        body.pop("tools", None)
+                        body.pop("tool_choice", None)
+                        r = requests.post("https://openrouter.ai/api/v1/chat/completions",
+                                          data=json.dumps(body).encode("utf-8"),
+                                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                                   "User-Agent": UA}, timeout=180)
+                        r.raise_for_status()
+                        return r.json()["choices"][0]["message"].get("content") or "Tamam."
+                    raise
+                msg = r.json()["choices"][0]["message"]
+                calls = msg.get("tool_calls") or []
+                if not calls:
+                    return msg.get("content") or "Tamam."
+                messages.append(msg)
+                for call in calls:
+                    fn = call.get("function") or {}
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                    except Exception:
+                        args = {}
+                    try:
+                        result = TOOL_EXEC[fn.get("name")](args)
+                    except Exception as e:
+                        result = f"HATA: {e}"
+                    messages.append({"role": "tool", "tool_call_id": call.get("id"),
+                                     "content": str(result)[:12000]})
+            return "Ajan dongusu sinirina ulasti (15 adim)."
+        except Exception as e:
+            last_err = e
+            continue
+    raise last_err or RuntimeError("OpenRouter tum modeller basarisiz")
 
 
 def llm_turn_gemini(cfg, user_text):
-    _preferred = cfg.get("gemini_model") or "gemini-flash-latest"
-    _models = list(dict.fromkeys([_preferred, "gemini-flash-latest"] + _gemini_models(key) + ["gemma-4-31b-it"]))[:8]
+    key = os.getenv("GEMINI_API_KEY", "").strip() or (cfg.get("gemini") or "").strip()
+    _preferred = cfg.get("gemini_model") or "gemini-2.5-flash-lite"
+    _models = list(dict.fromkeys([_preferred, "gemini-2.5-flash-lite", "gemini-flash-latest"]
+                                   + _gemini_models(key) + ["gemma-4-31b-it"]))[:8]
     model = _models[0]
-    key = cfg["gemini"]
     talks = []
     user_msg = user_text
     for _ in range(15):  # max_steps: 15 (dosya zincirleri icin)
