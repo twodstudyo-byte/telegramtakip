@@ -61,6 +61,8 @@ def env_cfg():
     return {
         "token": env.get("TELEGRAM_BOT_TOKEN", ""),
         "admin": str(env.get("TELEGRAM_ADMIN_ID", "")).strip(),
+        "cerebras": env.get("CEREBRAS_API_KEY", "").strip(),
+        "cerebras_model": env.get("CEREBRAS_MODEL") or "llama-3.3-70b",
         "groq": env.get("GROQ_API_KEY", "").strip(),
         "groq_model": env.get("GROQ_MODEL") or "llama-3.3-70b-versatile",
         "gemini": env.get("GEMINI_API_KEY", "").strip(),
@@ -351,6 +353,91 @@ def _groq_models(key):
     return out
 
 
+_CEREBRAS_CACHE = {}
+CEREBRAS_URL = "https://api.cerebras.ai/v1/chat/completions"
+
+
+def _cerebras_models(key):
+    """Cerebras /v1/models listesinden aktif chat modellerini kesfeder."""
+    if key in _CEREBRAS_CACHE:
+        return _CEREBRAS_CACHE[key]
+    out = []
+    try:
+        r = requests.get("https://api.cerebras.ai/v1/models",
+                         headers={"Authorization": f"Bearer {key}", "User-Agent": UA}, timeout=60)
+        r.raise_for_status()
+        for m in r.json().get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and not any(x in low for x in ("whisper", "tts", "image", "audio", "guard", "orpheus")):
+                out.append(mid)
+    except Exception as e:
+        print("Cerebras model kesfi basarisiz:", e, flush=True)
+
+    def _rank(nm):
+        low = nm.lower()
+        if low == "llama-3.3-70b":
+            return (0, low)
+        if "70b" in low:
+            return (1, low)
+        if "llama" in low:
+            return (2, low)
+        if "qwen" in low:
+            return (3, low)
+        return (4, low)
+
+    out.sort(key=_rank)
+    _CEREBRAS_CACHE[key] = out
+    return out
+
+
+def llm_turn_cerebras(cfg, user_text):
+    """Cerebras (OpenAI uyumlu) function calling; zincirin 1. sirasi."""
+    key = (cfg.get("cerebras") or "").strip()
+    if not key:
+        raise RuntimeError("CEREBRAS_API_KEY yok")
+    primary = cfg.get("cerebras_model") or "llama-3.3-70b"
+    candidates = list(dict.fromkeys([primary] + _cerebras_models(key)))[:4]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_text}]
+    last_err = None
+    for model in candidates:
+        msgs = list(messages)
+        try:
+            for _ in range(15):
+                _send_msgs = ([msgs[0]] + msgs[1:][-4:]) if len(msgs) > 5 else msgs
+                body = {"model": model, "messages": _send_msgs, "tools": TOOL_SCHEMAS,
+                        "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
+                r = requests.post(CEREBRAS_URL, data=json.dumps(body).encode("utf-8"),
+                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                           "User-Agent": UA}, timeout=180)
+                r.raise_for_status()
+                data = r.json()
+                msg = data["choices"][0]["message"]
+                calls = msg.get("tool_calls") or []
+                if not calls:
+                    return msg.get("content") or "Tamam."
+                msgs.append(msg)
+                for call in calls:
+                    fn = call.get("function") or {}
+                    name = fn.get("name")
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                    except Exception:
+                        args = {}
+                    try:
+                        result = TOOL_EXEC[name](args)
+                    except Exception as e:
+                        result = f"HATA: {e}"
+                    msgs.append({"role": "tool", "tool_call_id": call.get("id"),
+                                 "content": str(result)[:12000]})
+            return "Ajan dongusu sinirina ulasti; isteklerin bir kismini yaptim, detay icin logsuz tekrar yazar misin?"
+        except Exception as e:
+            last_err = e
+            continue
+    raise RuntimeError(f"Cerebras basarisiz: {last_err}")
+
+
 def llm_turn_groq(cfg, user_text):
     key = (cfg.get("groq") or "").strip()
     primary = cfg["groq_model"]
@@ -553,8 +640,14 @@ def llm_turn_gemini(cfg, user_text):
 
 
 def llm_turn(cfg, user_text):
-    """Sessiz coklu-model zinciri: Gemini (resmi google-genai SDK, gemini-2.5-flash-lite) -> Groq (yedek) -> OpenRouter (free)."""
+    """Sessiz coklu-model zinciri: Cerebras -> Gemini (resmi google-genai SDK) -> Groq -> OpenRouter (free)."""
     errs = []
+    if cfg.get("cerebras"):
+        try:
+            return llm_turn_cerebras(cfg, user_text)
+        except Exception as e:
+            errs.append(f"Cerebras: {e}")
+            print(f"Cerebras basarisiz ({e}); Gemini'ye geciliyor...", flush=True)
     if cfg.get("gemini"):
         try:
             return llm_turn_gemini(cfg, user_text)
@@ -573,7 +666,7 @@ def llm_turn(cfg, user_text):
         except Exception as e:
             errs.append(f"OpenRouter: {e}")
             print(f"OpenRouter basarisiz ({e})", flush=True)
-    _detay = " | ".join(e[:220] for e in errs) if errs else "Groq: bilinmeyen | Gemini: bilinmeyen | OpenRouter: bilinmeyen"
+    _detay = " | ".join(e[:220] for e in errs) if errs else "Cerebras: bilinmeyen | Gemini: bilinmeyen | Groq: bilinmeyen | OpenRouter: bilinmeyen"
     print(f"Tum saglayicilar basarisiz: {_detay}", flush=True)
     return ("Tum saglayicilar hata verdi:\n" + _detay +
             "\nBir dakika sonra tekrar yazar misin?")

@@ -98,8 +98,9 @@
   `TELEGRAM_ADMIN_ID`) gönderilir ("Onaylıyor musun, yoksa değiştireyim mi?").
   "Onayla/Yayınla" → yayın; düzeltme isteği → yeni sürüm; **2 saat yanıtsızsa otomatik yayın**.
 - `telegram_ajan.py` yalnızca `TELEGRAM_ADMIN_ID` mesajlarını işler. Model zinciri:
-  **resmi `google-genai` SDK (`gemini-2.5-flash-lite`) birincil → Groq
-  (`llama-3.3-70b-versatile`, model keşfiyle) yedek → OpenRouter free**.
+  **Cerebras (`llama-3.3-70b`, model keşfiyle) birincil → resmi `google-genai` SDK
+  (`gemini-2.5-flash-lite`) → Groq (model keşfiyle) → OpenRouter free**.
+  Aynı sıra `auto_producer.py` senaryo/profil üretiminde de geçerlidir.
   Diğer kullanıcılar yoksayılır. (Yerel botlar production sırasında kapalı tutulur;
   bulut iş akışları önizleme gönderimini tek seferlik API çağrısıyla yapar.)
 - Yorumlar: yayınlanmış **tüm** videolar taranır; yanıtlar karakter ağzından asla

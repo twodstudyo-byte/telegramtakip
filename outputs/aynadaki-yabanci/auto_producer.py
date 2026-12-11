@@ -281,6 +281,40 @@ def _groq_modelleri(key):
     return out
 
 
+def _cerebras_modelleri(key):
+    """Cerebras /v1/models listesinden aktif chat modellerini kesfeder."""
+    out = []
+    try:
+        import urllib.request as _urc
+        req = _urc.Request("https://api.cerebras.ai/v1/models",
+                           headers={"Authorization": f"Bearer {key}",
+                                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"})
+        with _urc.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read())
+        for m in data.get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and not any(x in low for x in ("whisper", "tts", "image", "audio", "guard", "orpheus")):
+                out.append(mid)
+    except Exception as e:
+        print(f"Cerebras model kesfi basarisiz ({e}); birincil model kullaniliyor.")
+
+    def _rk(nm):
+        low = nm.lower()
+        if low == "llama-3.3-70b":
+            return (0, low)
+        if "70b" in low:
+            return (1, low)
+        if "llama" in low:
+            return (2, low)
+        if "qwen" in low:
+            return (3, low)
+        return (4, low)
+
+    out.sort(key=_rk)
+    return out
+
+
 def groq_senaryo_uret(bolum_no, guest_name=None, yeni=False, onceki=None):
     """Yeni modda dogrulama gecemezse sikilastirilmis talimatla toplam 3 kez dener."""
     if not yeni:
@@ -299,7 +333,7 @@ def groq_senaryo_uret(bolum_no, guest_name=None, yeni=False, onceki=None):
 
 
 def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, ek_talimat=""):
-    """Birincil senaryo yazici: Groq (llama-3.3-70b-versatile).
+    """Birincil senaryo yazici zinciri: Cerebras -> Groq -> Gemini -> OpenRouter.
 
     yeni=False (Bolum 1): kilitli viral metinleri BIREBIR korur; yalnizca tts duygu
     etiketlerini/vurguyu iyilestirir.
@@ -311,14 +345,21 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
     import urllib.request as _ur
     env = ig.load_env()
     key = env.get("GROQ_API_KEY")
-    if not key:
-        print("Groq: GROQ_API_KEY yok (.env), builtin senaryoya dusuluyor.")
-        return None
-    # Istenen model birincil; Groq'da yoksa/kaldirildiysa guncel modellere dus
+    # Saglayici zinciri: Cerebras (1. sira) -> Groq -> Gemini -> OpenRouter
+    _providers = []
+    _ckey = env.get("CEREBRAS_API_KEY")
+    if _ckey:
+        _cprimary = env.get("CEREBRAS_MODEL") or "llama-3.3-70b"
+        _providers.append(("https://api.cerebras.ai/v1/chat/completions", _ckey,
+                           list(dict.fromkeys([_cprimary] + _cerebras_modelleri(_ckey)))[:3]))
     _primary = env.get("GROQ_MODEL") or "llama-3.3-70b-versatile"
-    # Groq llama birincil; kaldirildiysa kesfedilen aktif modellere dus; sonra Gemini -> OpenRouter
-    _candidates = list(dict.fromkeys([_primary] + _groq_modelleri(key)))[:3]
-    model = _primary
+    if key:
+        _providers.append(("https://api.groq.com/openai/v1/chat/completions", key,
+                           list(dict.fromkeys([_primary] + _groq_modelleri(key)))[:3]))
+    if not _providers:
+        print("Cerebras/Groq: anahtar yok (.env), builtin senaryoya dusuluyor.")
+        return None
+    model = _providers[0][2][0] if _providers[0][2] else _primary
     expected = _builtin_lines()
     locked = [{"speaker": d["speaker"], "shot": d["shot"], "text": d["text"]} for d in expected]
     guest_note = (f"Konuk takipci @{guest_name} adini metinlerden BIRINE dogal bicimde BIR KEZ ekle."
@@ -385,7 +426,8 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
     _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
            "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
     lines, last_err, parsed_meta = [], None, {}
-    for _model in _candidates:
+    _saglayicilar = [(_url, _pkey, _m) for (_url, _pkey, _ms) in _providers for _m in _ms]
+    for _purl, _pkey, _model in _saglayicilar:
         for _fmt in (True, False):  # once json_object, olmazsa serbest cikti
             body_d = {
                 "model": _model,
@@ -398,9 +440,9 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
             }
             if _fmt:
                 body_d["response_format"] = {"type": "json_object"}
-            req = _ur.Request("https://api.groq.com/openai/v1/chat/completions",
+            req = _ur.Request(_purl,
                               data=json.dumps(body_d).encode("utf-8"), method="POST",
-                              headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                              headers={"Authorization": f"Bearer {_pkey}", "Content-Type": "application/json",
                                        "User-Agent": _UA, "Accept": "application/json"})
             try:
                 with _ur.urlopen(req, timeout=180) as r:
@@ -486,7 +528,7 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
             except Exception as _oe:
                 last_err = _oe
         if not lines:
-            print(f"Groq+Gemini+OpenRouter basarisiz ({last_err}); builtin senaryoya dusuluyor.")
+            print(f"Cerebras+Groq+Gemini+OpenRouter basarisiz ({last_err}); builtin senaryoya dusuluyor.")
             return None
     def _norm(s):
         return " ".join(str(s).replace("@", " @").split()).replace(" @ ", "@").strip().lower()
@@ -749,10 +791,19 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
         try:
             import urllib.request as _ur
             env = ig.load_env()
+            # Saglayici zinciri: Cerebras (1. sira) -> Groq -> deterministik yedek
+            _saglayicilar = []
+            _ckey = env.get("CEREBRAS_API_KEY")
+            if _ckey:
+                _saglayicilar += [("https://api.cerebras.ai/v1/chat/completions", _ckey, _m)
+                                  for _m in list(dict.fromkeys([(env.get("CEREBRAS_MODEL") or "llama-3.3-70b")]
+                                                               + _cerebras_modelleri(_ckey)))[:3]]
             key = env.get("GROQ_API_KEY")
             if key:
-                _modeller = list(dict.fromkeys([(env.get("GROQ_MODEL") or "llama-3.3-70b-versatile")]
-                                                + _groq_modelleri(key)))[:3]
+                _saglayicilar += [("https://api.groq.com/openai/v1/chat/completions", key, _m)
+                                  for _m in list(dict.fromkeys([(env.get("GROQ_MODEL") or "llama-3.3-70b-versatile")]
+                                                               + _groq_modelleri(key)))[:3]]
+            if _saglayicilar:
                 prompt = (
                     "Dikey gerilim Reels dizisi icin yeni dizi karakter/sahne profili uret. Dizi: "
                     f"{seri_adi or state.get('seri')}. Mevcut baglam: {json.dumps({k: state.get(k) for k in ('seri', 'bolum_adi', 'secenekler')}, ensure_ascii=False)}. "
@@ -764,16 +815,16 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
                     "\"tek_isik_kaynagi_rengi\":\"#RRGGBB\",\"atmosfer_efekti\":\"yagmur|sis|ekran_pariltisi|fener\"},"
                     f"\"rig_profil_anahtari\":\"{available} listesinden biri\"}} "
                     "Ana karakter adi 'Mert' OLMASIN; yasli ise sac/sakal tutarli olsun; renkler #RRGGBB hex olsun.")
-                for _pmodel in _modeller:
+                for _purl, _pkey, _pmodel in _saglayicilar:
                     try:
                         body = {"model": _pmodel,
                                 "messages": [{"role": "system", "content": "Sadece gecerli JSON dondur."},
                                              {"role": "user", "content": prompt}],
                                 "temperature": 0.7, "max_tokens": 1200,
                                 "response_format": {"type": "json_object"}}
-                        req = _ur.Request("https://api.groq.com/openai/v1/chat/completions",
+                        req = _ur.Request(_purl,
                                           data=json.dumps(body).encode("utf-8"),
-                                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                          headers={"Authorization": f"Bearer {_pkey}", "Content-Type": "application/json",
                                                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"},
                                           method="POST")
                         with _ur.urlopen(req, timeout=120) as r:
@@ -782,7 +833,7 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
                         s, e = content.find("{"), content.rfind("}")
                         aday = json.loads(content[s:e + 1]) if s >= 0 else {}
                         if _profil_gecerli(aday, available):
-                            aday["uretim"] = f"llm-groq:{_pmodel}"
+                            aday["uretim"] = f"llm:{_purl.split('/')[2]}:{_pmodel}"
                             prof = aday
                             break
                         print(f"Profil: {_pmodel} ciktisi dogrulanamadi, sonraki model deneniyor...")
