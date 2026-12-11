@@ -497,10 +497,10 @@ def llm_turn(cfg, user_text):
         except Exception as e:
             errs.append(f"OpenRouter: {e}")
             print(f"OpenRouter basarisiz ({e})", flush=True)
-    _note = errs[-1][:220] if errs else "bilinmeyen hata"
-    print(f"Tum saglayicilar basarisiz. Son hata: {_note}", flush=True)
-    return ("Su an tum yapay zeka saglayicilari mesgul (Groq/Gemini/OpenRouter). "
-            f"Son hata: {_note}. Bir dakika sonra tekrar yazar misin?")
+    _detay = " | ".join(e[:220] for e in errs) if errs else "Groq: bilinmeyen | Gemini: bilinmeyen | OpenRouter: bilinmeyen"
+    print(f"Tum saglayicilar basarisiz: {_detay}", flush=True)
+    return ("Tum saglayicilar hata verdi:\n" + _detay +
+            "\nBir dakika sonra tekrar yazar misin?")
 
 
 # ---------------- yorum hatti ----------------
