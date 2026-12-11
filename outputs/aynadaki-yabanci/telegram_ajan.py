@@ -1,0 +1,481 @@
+# -*- coding: utf-8 -*-
+"""
+Tam Yetkili Telegram AI Ajani (2D Studyo) — 7/24 servis.
+
+Calistirma (Render background worker):  python telegram_ajan.py
+Gerekli .env: TELEGRAM_BOT_TOKEN, TELEGRAM_ADMIN_ID, GROQ_API_KEY (veya GEMINI_API_KEY),
+              ELEVENLABS_API_KEY, INSTAGRAM_ACCESS_TOKEN, INSTAGRAM_ACCOUNT_ID
+
+Ozellikler:
+- Sadece TELEGRAM_ADMIN_ID mesajlari islenir.
+- Dogal dil -> Groq (yedek Gemini) tool-calling: dosya_oku / dosya_yaz / komut_calistir / git_push
+- Video onay akisi: auto_producer --telegram-onay ile pending kaydi + Telegram'a mp4/kapak;
+  "Onayla/Yayinla" -> Instagram yayini; 2 saat yanit yoksa otomatik yayin.
+- Arka planda 120sn'de bir comment_worker --canli --yanitla (spam filtreli, yapimci sesiyle).
+"""
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+import requests  # noqa: E402
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+PROJECT_ROOT = os.path.abspath(os.path.join(BASE, "..", ".."))
+STATE_PATH = os.path.join(BASE, "telegram_durum.json")
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+TG_API = "https://api.telegram.org/bot{token}/{method}"
+
+
+# ---------------- env / ig modulu ----------------
+def _load_ig(folder):
+    path = os.path.join(folder, "instagram_yoneticisi.py")
+    name = "ig_" + re.sub(r"[^A-Za-z0-9]", "_", os.path.basename(folder))
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+try:
+    import instagram_yoneticisi as ig  # ayni klasor
+except Exception:
+    ig = _load_ig(BASE)
+
+
+def env_cfg():
+    env = ig.load_env()
+    return {
+        "token": env.get("TELEGRAM_BOT_TOKEN", ""),
+        "admin": str(env.get("TELEGRAM_ADMIN_ID", "")).strip(),
+        "groq": env.get("GROQ_API_KEY", ""),
+        "groq_model": env.get("GROQ_MODEL") or "llama-3.3-70b-versatile",
+        "gemini": env.get("GEMINI_API_KEY", ""),
+        "gemini_model": env.get("GEMINI_MODEL") or "gemini-2.5-flash",
+    }
+
+
+# ---------------- Telegram API ----------------
+def tg_call(cfg, method, data=None, files=None, timeout=120):
+    url = TG_API.format(token=cfg["token"], method=method)
+    r = requests.post(url, data=data or {}, files=files,
+                      headers={"User-Agent": UA}, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
+def send_message(cfg, chat_id, text):
+    text = (text or "")[:4000]
+    return tg_call(cfg, "sendMessage", {"chat_id": chat_id, "text": text})
+
+
+def send_video(cfg, chat_id, path, caption=""):
+    with open(path, "rb") as f:
+        return tg_call(cfg, "sendVideo",
+                       {"chat_id": chat_id, "caption": caption[:1000], "supports_streaming": "true"},
+                       files={"video": (os.path.basename(path), f, "video/mp4")}, timeout=900)
+
+
+def send_photo(cfg, chat_id, path, caption=""):
+    with open(path, "rb") as f:
+        return tg_call(cfg, "sendPhoto",
+                       {"chat_id": chat_id, "caption": caption[:1000]},
+                       files={"photo": (os.path.basename(path), f, "image/jpeg")}, timeout=300)
+
+
+def get_updates(cfg, offset, timeout=25):
+    url = TG_API.format(token=cfg["token"], method="getUpdates")
+    r = requests.get(url, params={"offset": offset, "timeout": timeout,
+                                  "allowed_updates": '["message"]'},
+                     headers={"User-Agent": UA}, timeout=timeout + 15)
+    r.raise_for_status()
+    return r.json().get("result") or []
+
+
+# ---------------- onay (pending) durumu ----------------
+def load_pending():
+    if os.path.exists(STATE_PATH):
+        try:
+            return json.load(open(STATE_PATH, encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def save_pending(state):
+    json.dump(state, open(STATE_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+
+
+def izleme_kaydet_ve_gonder(folder, mp4, kapak, seri_adi=None, seri_no=1, bolum_no=1, baslik=""):
+    """Yeni videoyu Telegram'a gonderir, pending kaydeder (2 saat sonra otomatik yayin)."""
+    cfg = env_cfg()
+    if not cfg["token"] or not cfg["admin"]:
+        print("Telegram: token/admin yok, onay akisi atlandi (.env TELEGRAM_BOT_TOKEN / TELEGRAM_ADMIN_ID).")
+        return None
+    expires = (datetime.now() + timedelta(hours=2)).isoformat(timespec="seconds")
+    state = load_pending()
+    state["pending"] = {
+        "folder": os.path.abspath(folder), "mp4": os.path.abspath(mp4) if mp4 else None,
+        "kapak": os.path.abspath(kapak) if kapak else None,
+        "seri_adi": seri_adi, "seri_no": seri_no, "bolum_no": bolum_no, "baslik": baslik,
+        "created_at": datetime.now().isoformat(timespec="seconds"), "expires_at": expires,
+    }
+    save_pending(state)
+    chat = cfg["admin"]
+    soru = "Onaylıyor musun, yoksa değiştireyim mi?"
+    bilgi = f"{seri_adi or 'Yeni Bölüm'} • Bölüm {bolum_no}"
+    if mp4 and os.path.exists(mp4):
+        send_video(cfg, chat, mp4, f"{bilgi}\n{baslik}\n\n{soru}")
+    if kapak and os.path.exists(kapak):
+        send_photo(cfg, chat, kapak, f"Kapak: {bilgi}\n{soru}")
+    send_message(cfg, chat, f"{bilgi} hazır.\n{soru} (2 saat içinde yanıt yoksa otomatik yayınlanacak.)")
+    print(f"Telegram onay istegi gonderildi: {bilgi} (bitis {expires})")
+    return state["pending"]
+
+
+def publish_pending(cfg):
+    state = load_pending()
+    pend = state.get("pending")
+    if not pend:
+        return None, "Bekleyen video yok."
+    igf = _load_ig(pend["folder"])
+    r = igf.yayinla_akis(video_dosyasi=pend.get("mp4"), baslik=pend.get("baslik") or "BÖLÜM",
+                         seri_no=pend.get("seri_no", 1), bolum_no=pend.get("bolum_no", 1),
+                         seri_adi=pend.get("seri_adi"), kapak_dosyasi=pend.get("kapak"))
+    pub = (r or {}).get("yayin") or {}
+    mid = pub.get("id")
+    permalink = ""
+    try:
+        env = igf.load_env()
+        icfg = igf.ig_config(env)
+        if mid:
+            node = igf.graph_get(icfg, mid, {"fields": "permalink"})
+            permalink = node.get("permalink", "")
+    except Exception:
+        pass
+    hist = state.get("history") or []
+    hist.append({**pend, "media_id": mid, "permalink": permalink, "yayin_at": datetime.now().isoformat(timespec="seconds")})
+    state["history"] = hist
+    state.pop("pending", None)
+    save_pending(state)
+    # Dizi + merkez durumlarini guncelle (yayinlananlar listesi / yorum taramasi icin)
+    try:
+        sname = pend.get("seri_adi") or igf.load_state().get("seri") or "Dizi"
+        for target in {os.path.abspath(pend.get("folder") or BASE), os.path.abspath(BASE)}:
+            hp = os.path.join(target, "hikaye_durumu.json")
+            if not os.path.exists(hp):
+                continue
+            hd = json.load(open(hp, encoding="utf-8"))
+            ids = hd.get("published_media_ids") or []
+            if mid and mid not in ids:
+                ids.append(mid)
+            hd["published_media_ids"] = ids
+            prem = hd.get("published_premieres") or []
+            if mid and not any(p.get("media_id") == mid for p in prem):
+                prem.append({"dizi": sname, "bolum": pend.get("bolum_no", 1), "media_id": mid,
+                             "dosya": os.path.basename(pend.get("mp4") or "")})
+            hd["published_premieres"] = prem
+            ss = hd.get("series_status") or {}
+            key = sname if target == os.path.abspath(BASE) else ss.keys() and next(iter(ss.keys()), sname)
+            cur = ss.get(key) or {}
+            ss[key] = {"son_yayinlanan_bolum": pend.get("bolum_no", cur.get("son_yayinlanan_bolum", 1)),
+                       "media_ids": sorted(set((cur.get("media_ids") or []) + ([mid] if mid else [])))}
+            hd["series_status"] = ss
+            json.dump(hd, open(hp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("durum guncelleme hata:", e, flush=True)
+    return mid, permalink
+
+
+def check_pending_expiry(cfg):
+    state = load_pending()
+    pend = state.get("pending")
+    if not pend:
+        return
+    try:
+        exp = datetime.fromisoformat(pend["expires_at"])
+    except Exception:
+        return
+    if datetime.now() >= exp:
+        print("Telegram pending suresi doldu, otomatik yayinlaniyor...")
+        try:
+            mid, link = publish_pending(cfg)
+            send_message(cfg, cfg["admin"],
+                         f"2 saat doldu, videoyu otomatik yayınladım.\n{link or mid}")
+        except Exception as e:
+            print("Otomatik yayin hatasi:", e)
+
+
+# ---------------- araclar (tools) ----------------
+def _safe_path(path):
+    p = path if os.path.isabs(path) else os.path.join(PROJECT_ROOT, path)
+    p = os.path.abspath(p)
+    if os.path.commonpath([p, PROJECT_ROOT]) != PROJECT_ROOT:
+        raise PermissionError("Proje klasoru disi yol yasak: " + path)
+    return p
+
+
+def tool_dosya_oku(args):
+    p = _safe_path(args.get("path", ""))
+    if not os.path.exists(p):
+        return f"HATA: bulunamadi: {args.get('path')}"
+    if os.path.isdir(p):
+        return "Klasor icerigi:\n" + "\n".join(sorted(os.listdir(p))[:200])
+    data = open(p, "rb").read()
+    if b"\x00" in data[:4096]:
+        return f"Binary dosya ({len(data)} byte), okunamadi: {p}"
+    txt = data.decode("utf-8", errors="replace")
+    return txt[:14000] + ("\n[...kirpildi]" if len(txt) > 14000 else "")
+
+
+def tool_dosya_yaz(args):
+    p = _safe_path(args.get("path", ""))
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    content = args.get("content", "")
+    open(p, "w", encoding="utf-8").write(content)
+    return f"Yazildi: {p} ({len(content.encode('utf-8'))} byte)"
+
+
+def tool_komut_calistir(args):
+    cmd = str(args.get("command", "")).strip()
+    if not cmd:
+        return "HATA: bos komut"
+    try:
+        r = subprocess.run(cmd, shell=True, cwd=PROJECT_ROOT, capture_output=True,
+                           text=True, timeout=600, encoding="utf-8", errors="replace")
+        out = ((r.stdout or "") + (r.stderr or "")).strip()
+        return f"cikis kodu {r.returncode}\n{out[:8000]}" + ("\n[...kirpildi]" if len(out) > 8000 else "")
+    except subprocess.TimeoutExpired:
+        return "HATA: komut zaman asimi (600sn)"
+
+
+def tool_git_push(args):
+    msg = str(args.get("message") or f"telegram ajan: {datetime.now():%Y-%m-%d %H:%M}").replace('"', "'")
+    cmds = ["git add -A", f'git commit -m "{msg}"', "git push"]
+    logs = []
+    for c in cmds:
+        r = subprocess.run(c, shell=True, cwd=PROJECT_ROOT, capture_output=True,
+                           text=True, timeout=300, encoding="utf-8", errors="replace")
+        logs.append(f"$ {c} -> {r.returncode}\n{((r.stdout or '') + (r.stderr or '')).strip()[:1500]}")
+        if "not a git repository" in (r.stderr or ""):
+            break
+    return "\n".join(logs)
+
+
+TOOL_EXEC = {
+    "dosya_oku": tool_dosya_oku,
+    "dosya_yaz": tool_dosya_yaz,
+    "komut_calistir": tool_komut_calistir,
+    "git_push": tool_git_push,
+}
+
+TOOL_SCHEMAS = [
+    {"type": "function", "function": {"name": "dosya_oku",
+     "description": "Proje klasorunde dosya veya klasor icerigini okur.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
+    {"type": "function", "function": {"name": "dosya_yaz",
+     "description": "Proje klasorune dosya yazar/degistirir.",
+     "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
+                    "required": ["path", "content"]}}},
+    {"type": "function", "function": {"name": "komut_calistir",
+     "description": "Terminal komutu calistirir (or. python scriptleri, ffmpeg). Uzun suren isler icin uygun.",
+     "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}},
+    {"type": "function", "function": {"name": "git_push",
+     "description": "Degisiklikleri commit edip GitHub'a pushlar.",
+     "parameters": {"type": "object", "properties": {"message": {"type": "string"}}, "required": []}}},
+]
+
+SYSTEM_PROMPT = (
+    "Sen 2D Studyo'nun tam yetkili Telegram ajanisin. Proje: C:\\Users\\Ayas\\Documents\\Varsayilan Proje\n"
+    "Kurallar: AGENTS.md gecerli (bolumler 45-55sn, ses %12 miks, anti-takilma, finalde harfsiz dogrudan soru, "
+    "hikayeler tamamen ozgun - baska sayfalarin konularini kopyalama, sadece teknik). "
+    "Yorum yanitlari yapimci/sayfa sesiyle yazilir, karakter sesiyle ASLA. "
+    "Ihtiyac duyarsan dosya_oku/dosya_yaz/komut_calistir/git_push araclarini kullan. "
+    "Komutlar proje kokunde calisir. Kullanicinin Turkce istediklerini yap, sonunda kisa ozet ver."
+)
+
+
+def llm_turn_groq(cfg, user_text):
+    key = cfg["groq"]
+    primary = cfg["groq_model"]
+    candidates = [primary] + [m for m in ("qwen/qwen3.8-27b", "openai/gpt-oss-120b") if m != primary]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": user_text}]
+    last_err = None
+    for model in candidates:
+        msgs = list(messages)
+        try:
+            for _ in range(15):  # max_steps: dosya listeleme/okuma zincirleri icin genisletildi
+                body = {"model": model, "messages": msgs, "tools": TOOL_SCHEMAS,
+                        "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
+                r = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                                  data=json.dumps(body).encode("utf-8"),
+                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                           "User-Agent": UA}, timeout=180)
+                r.raise_for_status()
+                data = r.json()
+                msg = data["choices"][0]["message"]
+                calls = msg.get("tool_calls") or []
+                if not calls:
+                    return msg.get("content") or "Tamam."
+                msgs.append(msg)
+                for call in calls:
+                    fn = call.get("function") or {}
+                    name = fn.get("name")
+                    try:
+                        args = json.loads(fn.get("arguments") or "{}")
+                    except Exception:
+                        args = {}
+                    try:
+                        result = TOOL_EXEC[name](args)
+                    except Exception as e:
+                        result = f"HATA: {e}"
+                    msgs.append({"role": "tool", "tool_call_id": call.get("id"),
+                                 "content": str(result)[:12000]})
+            return "Ajan dongusu sinirina ulasti; isteklerin bir kismini yaptim, detay icin logsuz tekrar yazar misin?"
+        except Exception as e:
+            last_err = e
+            continue
+    raise RuntimeError(f"Groq basarisiz: {last_err}")
+
+
+def llm_turn_gemini(cfg, user_text):
+    model = cfg["gemini_model"]
+    key = cfg["gemini"]
+    talks = []
+    user_msg = user_text
+    for _ in range(15):  # max_steps: 15 (dosya zincirleri icin)
+        prompt = (SYSTEM_PROMPT + "\n\n"
+                  "ARAC KULLANIM FORMATI: Sadece JSON dondur.\n"
+                  '{"tool":"dosya_oku","args":{"path":"..."}}\n'
+                  'veya {"tool":"dosya_yaz","args":{"path":"...","content":"..."}}\n'
+                  'veya {"tool":"komut_calistir","args":{"command":"..."}}\n'
+                  'veya {"tool":"git_push","args":{"message":"..."}}\n'
+                  'veya {"final":"kullaniciya cevabin"}\n'
+                  "Onceki arac sonuclari:\n" + "\n".join(talks) + "\nKullanici: " + user_msg)
+        body = {"contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.4, "maxOutputTokens": 4096}}
+        r = requests.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=json.dumps(body).encode("utf-8"),
+            headers={"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": UA},
+            timeout=180)
+        r.raise_for_status()
+        parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+        text = "".join(p.get("text", "") for p in parts).strip()
+        s, e = text.find("{"), text.rfind("}")
+        if s < 0:
+            return text or "Tamam."
+        obj = json.loads(text[s:e + 1])
+        if "final" in obj:
+            return obj["final"]
+        tool = obj.get("tool")
+        args = obj.get("args") or {}
+        try:
+            result = TOOL_EXEC[tool](args)
+        except Exception as ex:
+            result = f"HATA: {ex}"
+        talks.append(f"ARAC {tool} SONUCU: {str(result)[:8000]}")
+    return "Ajan dongusu sinirina ulasti."
+
+
+def llm_turn(cfg, user_text):
+    if cfg.get("groq"):
+        try:
+            return llm_turn_groq(cfg, user_text)
+        except Exception as e:
+            # 429 / kota dolumu dahil her Groq hatasinda Gemini'ye otomatik gecis
+            print(f"Groq basarisiz ({e}); Gemini ({cfg.get('gemini_model')}) fallback deneniyor...", flush=True)
+            if not cfg.get("gemini"):
+                raise
+    if cfg.get("gemini"):
+        return llm_turn_gemini(cfg, user_text)
+    return ("HATA: GROQ_API_KEY ve GEMINI_API_KEY yok. .env'e birini ekle.")
+
+
+# ---------------- yorum hatti ----------------
+def comment_loop():
+    while True:
+        try:
+            cw = os.path.join(BASE, "comment_worker.py")
+            if os.path.exists(cw):
+                subprocess.run([sys.executable, cw, "--canli", "--yanitla"],
+                               cwd=BASE, capture_output=True, timeout=600,
+                               encoding="utf-8", errors="replace")
+        except Exception as e:
+            print("comment loop hata:", e, flush=True)
+        time.sleep(120)
+
+
+# ---------------- ana dongu ----------------
+APPROVE_WORDS = ("onayla", "onaylıyorum", "onayliyorum", "yayınla", "yayinla",
+                 "paylaş", "paylas", "tamam", "oldu", "gpu", "ok", "approve")
+
+
+def main():
+    cfg = env_cfg()
+    if not cfg["token"] or not cfg["admin"]:
+        print("HATA: TELEGRAM_BOT_TOKEN / TELEGRAM_ADMIN_ID .env'de yok.")
+        print("1) BotFather'da /newbot ile bot olustur, tokeni al.")
+        print("2) Bota bir mesaj gonder, kullanici id'ni ogren (getUpdates).")
+        print("3) .env'e TELEGRAM_BOT_TOKEN=... ve TELEGRAM_ADMIN_ID=... ekle.")
+        return 2
+    me = tg_call(cfg, "getMe").get("result") or {}
+    print(f"Telegram ajan hazir: @{me.get('username')} (admin {cfg['admin']})", flush=True)
+    threading.Thread(target=comment_loop, daemon=True, name="comment-loop").start()
+    offset = 0
+    while True:
+        try:
+            check_pending_expiry(cfg)
+            updates = get_updates(cfg, offset, timeout=25)
+        except Exception as e:
+            print("poll hata:", e, flush=True)
+            time.sleep(5)
+            continue
+        for u in updates:
+            offset = u.get("update_id", offset) + 1
+            msg = u.get("message") or {}
+            sender = str((msg.get("from") or {}).get("id", ""))
+            text = (msg.get("text") or "").strip()
+            if not text or sender != cfg["admin"]:
+                continue  # sadece admin; digerleri yoksayilir
+            chat_id = str(msg.get("chat", {}).get("id") or sender)
+            low = text.lower()
+            pend = load_pending().get("pending")
+            try:
+                if pend and any(w in low for w in APPROVE_WORDS) and len(text) <= 30:
+                    mid, link = publish_pending(cfg)
+                    send_message(cfg, chat_id,
+                                 f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
+                    continue
+                answer = llm_turn(cfg, text)
+                send_message(cfg, chat_id, answer)
+                if pend:  # duzeltme sonrasi guncel videoyu tekrar gonder
+                    st = load_pending()
+                    p2 = st.get("pending") or {}
+                    if p2.get("mp4") and os.path.exists(p2["mp4"]):
+                        send_video(cfg, chat_id, p2["mp4"], "Güncel hali: Onaylıyor musun, yoksa değiştireyim mi?")
+                    if p2.get("kapak") and os.path.exists(p2["kapak"]):
+                        send_photo(cfg, chat_id, p2["kapak"], "Kapak")
+            except Exception as e:
+                try:
+                    send_message(cfg, chat_id, f"Hata oluştu: {str(e)[:1500]}")
+                except Exception:
+                    pass
+                print("mesaj hata:", e, flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

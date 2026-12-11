@@ -15,4 +15,4 @@ outputs/*/live_yanitlar.txt
 outputs/*/yanitlar.txt
 outputs/*/spam_gunlugu.txt
 outputs/*/senaryo.json
-outputs/*/hikaye_durumu.json
+# hikaye_durumu.json ve gecmis_seriler.json bilerek repoda (durum senkronu icin)

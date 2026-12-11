@@ -19,6 +19,21 @@ import argparse
 import json
 import os
 import subprocess
+
+def _ffmpeg_exe():
+    import shutil as _sh
+    _p = _sh.which("ffmpeg")
+    if _p:
+        return _p
+    try:
+        import imageio_ffmpeg as _iof
+        return _iof.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+
+FFMPEG_EXE = _ffmpeg_exe()
+
 import sys
 
 try:
@@ -68,7 +83,7 @@ def dramatic_frame(mp4, out_jpg):
         return out_jpg
     except Exception as e:
         print(f"Temiz kare uretilemedi ({e}); ffmpeg karesine dusuluyor.")
-    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", str(t), "-i", mp4,
+    r = subprocess.run([FFMPEG_EXE, "-y", "-v", "error", "-ss", str(t), "-i", mp4,
                         "-frames:v", "1", out_jpg])
     if r.returncode != 0 or not os.path.exists(out_jpg):
         return None

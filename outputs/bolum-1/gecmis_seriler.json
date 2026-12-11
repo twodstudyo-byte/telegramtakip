@@ -1,0 +1,47 @@
+[
+  {
+    "dizi": "03:14 İsimsiz Kutu",
+    "bolum": 1,
+    "media_id": "18143061613652559",
+    "permalink": "https://www.instagram.com/reel/DgycvMjNCMB/",
+    "durum": "yayinda",
+    "klasor": "outputs/bolum-1"
+  },
+  {
+    "dizi": "Aynadaki Yabancı",
+    "bolum": 1,
+    "media_id": "18656534188011238",
+    "permalink": "https://www.instagram.com/reel/DgzLxUcy1Cu/",
+    "durum": "yayinda",
+    "klasor": "outputs/aynadaki-yabanci"
+  },
+  {
+    "dizi": "Gelecekten Fotoğraf",
+    "bolum": 1,
+    "media_id": "18115161179268447",
+    "durum": "yayinda",
+    "klasor": "outputs/gelecekten-fotograf"
+  },
+  {
+    "dizi": "Son Sefer: 04:12",
+    "bolum": 1,
+    "media_id": "17961182265295847",
+    "permalink": "https://www.instagram.com/reel/DgzeRN3v1n4/",
+    "durum": "yayinda (Telegram ajani uretimi)",
+    "klasor": "outputs/bolum-1"
+  },
+  {
+    "dizi": "Emanet Dolabı",
+    "bolum": 1,
+    "media_id": "17919174702518304",
+    "permalink": "https://www.instagram.com/reel/DgzgSL0NOVm/",
+    "durum": "yayinda",
+    "klasor": "outputs/emanet-dolabi"
+  },
+  {
+    "dizi": "Deniz Feneri Bekçisi",
+    "bolum": 1,
+    "durum": "telegram onay bekliyor / uretimde",
+    "klasor": "outputs/deniz-feneri"
+  }
+]

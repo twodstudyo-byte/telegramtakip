@@ -1,0 +1,79 @@
+name: 2D Studyo Otomatik Hat
+
+on:
+  schedule:
+    # Yorum hatti: her 30 dakikada bir (Instagram yorumlari -> oy + yapimci yaniti)
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+    inputs:
+      bolum_no:
+        description: "Uretilecek bolum numarasi (03:14 dizisi)"
+        default: "2"
+      baslik:
+        description: "Kapak basligi"
+        default: "KUTUDAN NE ÇIKTI?"
+      seri_adi:
+        description: "Dizi adi (rozet)"
+        default: "03:14 İSİMSİZ KUTU"
+
+permissions:
+  contents: write
+
+env:
+  ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+  INSTAGRAM_ACCOUNT_ID: ${{ secrets.INSTAGRAM_ACCOUNT_ID }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+
+jobs:
+  yorum-hatti:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bagimliliklar
+        run: pip install -r outputs/bolum-1/requirements.txt
+      - name: Yorumlari tara ve yanitla (hub + Aynadaki)
+        run: |
+          python outputs/bolum-1/comment_worker.py --canli --yanitla
+          python outputs/aynadaki-yabanci/comment_worker.py --canli --yanitla
+      - name: Durumu kaydet
+        run: |
+          git config user.name "2D Studyo Bot"
+          git config user.email "bot@twodstudyo.local"
+          git add outputs/bolum-1/hikaye_durumu.json outputs/aynadaki-yabanci/hikaye_durumu.json outputs/gelecekten-fotograf/hikaye_durumu.json outputs/emanet-dolabi/hikaye_durumu.json outputs/deniz-feneri/hikaye_durumu.json || true
+          git diff --cached --quiet || git commit -m "otomat: yorum durumu guncelleme" && git push
+
+  gunluk-uretim:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: FFmpeg + bagimliliklar
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -r outputs/bolum-1/requirements.txt
+      - name: Bolum uret ve yayinla
+        run: |
+          python outputs/bolum-1/auto_producer.py \
+            --bolum-no "${{ inputs.bolum_no }}" \
+            --seri-adi "${{ inputs.seri_adi }}" \
+            --baslik "${{ inputs.baslik }}" \
+            --cikti bolum1_next.mp4 --yayinla
+      - name: Durumu kaydet
+        run: |
+          git config user.name "2D Studyo Bot"
+          git config user.email "bot@twodstudyo.local"
+          git add outputs/bolum-1/hikaye_durumu.json || true
+          git diff --cached --quiet || git commit -m "otomat: bolum durumu guncelleme" && git push

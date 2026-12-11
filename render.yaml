@@ -1,0 +1,25 @@
+# Render.com - Telegram AI Ajani (7/24 background worker)
+# Start command: python outputs/bolum-1/telegram_ajan.py
+services:
+  - type: worker
+    name: telegram-ajan
+    runtime: python
+    buildCommand: pip install -r outputs/bolum-1/requirements.txt
+    startCommand: python outputs/bolum-1/telegram_ajan.py
+    envVars:
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        sync: false
+      - key: INSTAGRAM_ACCESS_TOKEN
+        sync: false
+      - key: INSTAGRAM_ACCOUNT_ID
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ADMIN_ID
+        sync: false

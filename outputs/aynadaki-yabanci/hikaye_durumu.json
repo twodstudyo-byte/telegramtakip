@@ -1,0 +1,63 @@
+{
+  "seri": "03:41 - Aynadaki Yabancı",
+  "bolum": 1,
+  "bolum_adi": "Aynadaki Yabancı",
+  "durum": "oylama_aktif",
+  "secenekler": {
+    "A": "Aynayı kır!",
+    "B": "Yansımayla değiş!"
+  },
+  "oylar": {
+    "A": 0,
+    "B": 0
+  },
+  "toplam_yorum": 1,
+  "gecersiz_sayisi": 1,
+  "kazanan": null,
+  "kullanici_oylari": {},
+  "bolum2_dallari": {
+    "A": "Bölüm 2-A: Mert aynayı kırar. Cam parçaları yere düşer... ama yansımaların sayısı üçe çıkar.",
+    "B": "Bölüm 2-B: Mert yansımayla yer değiştirir. Artık o aynanın içindedir; dışarıdaki Mert gülümsemektedir."
+  },
+  "son_islem": "comment_ids_isaretlendi",
+  "published_media_ids": [
+    "18656534188011238"
+  ],
+  "published_premieres": [
+    {
+      "dizi": "Aynadaki Yabancı",
+      "bolum": 1,
+      "media_id": "18656534188011238",
+      "dosya": "aynadaki-yabanci-bolum1-viral.mp4"
+    }
+  ],
+  "series_status": {
+    "Aynadaki Yabancı": {
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18656534188011238"
+      ]
+    }
+  },
+  "sesler": {
+    "mert": {
+      "name": "Mustafa Silici - Voice Actor",
+      "id": "fg8pljYEn5ahwjyOQaro",
+      "model": "eleven_v3"
+    },
+    "dis_ses": {
+      "name": "Fatih Yıldırım - Deep, Clear and Rich",
+      "id": "7VqWGAWwo2HMrylfKrcm",
+      "model": "eleven_v3"
+    },
+    "bilinmeyen": {
+      "name": "Emrullah Uzun - Storyteller",
+      "id": "DpEiQMnL9WxMsymCsjPY",
+      "model": "eleven_v3"
+    }
+  },
+  "son_guncelleme": "2026-12-11T10:28:05",
+  "islenen_comment_ids": [
+    "18112083107194691"
+  ]
+}

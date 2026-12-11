@@ -1,0 +1,59 @@
+{
+  "seri": "03:03 - Gelecekten Fotoğraf",
+  "bolum": 1,
+  "bolum_adi": "Gelecekten Fotoğraf",
+  "durum": "oylama_aktif",
+  "secenekler": {
+    "A": "Fotoğrafa bak!",
+    "B": "Telefonu kır ve kaç!"
+  },
+  "oylar": {
+    "A": 0,
+    "B": 0
+  },
+  "toplam_yorum": 0,
+  "gecersiz_sayisi": 0,
+  "kazanan": null,
+  "kullanici_oylari": {},
+  "bolum2_dallari": {
+    "A": "Bölüm 2-A: Mert fotoğrafa bakmaya devam eder. Fotoğraftaki Mert yataktan kalkar ve kameraya yürür.",
+    "B": "Bölüm 2-B: Mert telefonu kırar ve kaçar. Telefonun kırık ekranında hâlâ kendi fotoğrafı gülümsemektedir."
+  },
+  "son_islem": "yayinlandi",
+  "published_media_ids": [
+    "18115161179268447"
+  ],
+  "published_premieres": [
+    {
+      "dizi": "Gelecekten Fotoğraf",
+      "bolum": 1,
+      "media_id": "18115161179268447",
+      "dosya": "gelecekten-fotograf-bolum1-viral.mp4"
+    }
+  ],
+  "series_status": {
+    "Gelecekten Fotoğraf": {
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18115161179268447"
+      ]
+    }
+  },
+  "sesler": {
+    "mert": {
+      "name": "Mustafa Silici - Voice Actor",
+      "id": "fg8pljYEn5ahwjyOQaro",
+      "model": "eleven_v3"
+    },
+    "dis_ses": {
+      "name": "Fatih Yıldırım - Deep, Clear and Rich",
+      "id": "7VqWGAWwo2HMrylfKrcm",
+      "model": "eleven_v3"
+    },
+    "bilinmeyen": {
+      "name": "Emrullah Uzun - Storyteller",
+      "id": "DpEiQMnL9WxMsymCsjPY",
+      "model": "eleven_v3"
+    }
+  }
+}

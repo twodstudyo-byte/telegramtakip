@@ -1,0 +1,48 @@
+{
+  "seri": "03:51 - Emanet Dolabı",
+  "bolum": 1,
+  "bolum_adi": "Emanet Dolabı",
+  "durum": "oylama_aktif",
+  "secenekler": {
+    "A": "Dolabı aç!",
+    "B": "Görevliye güven!"
+  },
+  "oylar": {
+    "A": 0,
+    "B": 0
+  },
+  "toplam_yorum": 0,
+  "gecersiz_sayisi": 0,
+  "kazanan": null,
+  "kullanici_oylari": {},
+  "bolum2_dallari": {
+    "A": "Bölüm 2-A: Mert dolabı açar. İçinde kendi ceketi ve çalan telefonu vardır... Arayan, gelecekteki kendisidir.",
+    "B": "Bölüm 2-B: Mert görevliyi dinler, dolabı kapatır. Telsizden görevlinin sesi... titremeye başlar."
+  },
+  "son_islem": "emanet_dolabi_baslangic",
+  "published_media_ids": [],
+  "published_premieres": [],
+  "series_status": {
+    "Emanet Dolabı": {
+      "son_yayinlanan_bolum": 0,
+      "media_ids": []
+    }
+  },
+  "sesler": {
+    "mert": {
+      "name": "Mustafa Silici - Voice Actor",
+      "id": "fg8pljYEn5ahwjyOQaro",
+      "model": "eleven_v3"
+    },
+    "dis_ses": {
+      "name": "Fatih Yıldırım - Deep, Clear and Rich",
+      "id": "7VqWGAWwo2HMrylfKrcm",
+      "model": "eleven_v3"
+    },
+    "bilinmeyen": {
+      "name": "Emrullah Uzun - Storyteller",
+      "id": "DpEiQMnL9WxMsymCsjPY",
+      "model": "eleven_v3"
+    }
+  }
+}

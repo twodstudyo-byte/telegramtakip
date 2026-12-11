@@ -1,0 +1,12 @@
+# 2D Studyo - Linux VM (GitHub Actions / Render.com) bagimliliklari
+# Telegram ajan (calistirma): python outputs/bolum-1/telegram_ajan.py
+requests>=2.32.0
+Pillow>=10.4
+numpy>=1.26
+scipy>=1.11
+elevenlabs>=1.0
+groq>=0.9
+google-genai>=1.0
+python-dotenv>=1.0
+Flask>=3.0
+imageio-ffmpeg>=0.5

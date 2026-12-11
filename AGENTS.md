@@ -79,6 +79,13 @@
 ### 4.16 Dizi Bazında Karakter ve Sahne Ayrımı
 - Diziler değişirken karakter ve sahne **aynı tutulamaz**. Her dizinin kendi karakter profili vardır (saç rengi/biçimi, kıyafet/uniforma, aksesuar — örn. görevli şapkası/reflektörlü yelek, pijama takımı) ve kendi sahne seti/paleti (renk derecesi, tek ışık kaynağı, mekân aksesuarları). Aynı kukla ve aynı arka planların tüm dizilerde tekrarı kesinlikle kabul edilmez; her yeni dizi kendi profilini ve setini motor parametreleriyle tanımlar.
 
+### 4.17 Karakter Yaşı, Metin-Ses Uyumu ve Görsel Bütünlük Doğrulaması
+- **Yaşlı karakter tasarımı:** Yaşlı bekçi/dede görselde net okunur: belirgin beyaz/kır sakal+bıyık, alın/göz çevresi yaş çizgileri, yıpranmış denizci şapkası, kalın denizci/yağmurluk montu. Sakal/çene maskesi yüze tam oturur; katman kayması, beyaz yama/maske taşması, şapka-saç kopukluğu kesinlikle olmaz. Yaşla çelişen genç/düz yüz çizgisi kullanılmaz.
+- **Metin-altyazı-ses uyumu:** Altyazı = seslendirme kelime kelime aynıdır; ilk kelime kırpılmaz (her sesin başına kısa sessizlik koruması). Altyazılar cümle ortasında anlamsız kopukluklarla bölünmez; doğal okuma akışına göre cümle/semantik bloklar hâlinde verilir. Kapanış sesi ile A/B kartları birebir örtüşür.
+- **Tempo:** Hiçbir ekran (mesaj/telsiz dahil) 8-9 sn hareketsiz kalmaz; mesaj ekranı en fazla 3-4 sn tutulur, satır satır akış/yazım veya kamera/ses hareketi eklenir. Seslendirme bitince 2-3 sn boş/donuk kapanış bırakılmaz; son kare ses+aksiyonla senkron biter.
+- **İletişim tekilliği:** Hikâyede "telsiz" deniyorsa ekranda gerçekçi telsiz/sesli çağrı arayüzü olur; telsiz başlığı altında "okundu" tikli yazılı sohbet balonu gösterilmez. Işık/mekân mantığı tutarlı kurulur (fener tek ışık, gemi ışıkları bekçiye dönük, merdiven sesi kopukluksuz bağlanır).
+- **Ön üretim doğrulaması:** Çıktıdan önce senaryo-altyazı-sahne süreleri-karakter özellikleri-iletişim arayüzü çelişkisi otomatik kontrol edilir; çelişki giderilmeden üretim tamamlanmaz.
+
 ### 4.7 Yorum Yanıtı Dili
 - Instagram yorumlarına **karakter ağzından (Mert vb.) asla yanıt verilmez**. Yanıtlar her zaman **yapımcı/sayfa adına** (2D Stüdyo) doğrudan ve net yazılır. Hata bildirimi (ses, kapak, yazım) karakter sesiyle değil, yapımcı olarak kabul + düzeltme bilgisiyle yanıtlanır.
 

@@ -1,0 +1,48 @@
+{
+  "seri": "04:44 - Deniz Feneri Bekçisi",
+  "bolum": 1,
+  "bolum_adi": "Deniz Feneri Bekçisi",
+  "durum": "oylama_aktif",
+  "secenekler": {
+    "A": "Merdivenden in!",
+    "B": "Işığı yak ve bekle!"
+  },
+  "oylar": {
+    "A": 0,
+    "B": 0
+  },
+  "toplam_yorum": 0,
+  "gecersiz_sayisi": 0,
+  "kazanan": null,
+  "kullanici_oylari": {},
+  "bolum2_dallari": {
+    "A": "Bölüm 2-A: Bekçi merdivenden iner. Aşağıdaki adam ona döner... Kendi yaşlı yüzüdür.",
+    "B": "Bölüm 2-B: Bekçi ışığı yakar ve bekler. Sisın içindeki gemi yaklaşır; güvertede torunu durmaktadır."
+  },
+  "son_islem": "deniz_feneri_baslangic",
+  "published_media_ids": [],
+  "published_premieres": [],
+  "series_status": {
+    "Deniz Feneri Bekçisi": {
+      "son_yayinlanan_bolum": 0,
+      "media_ids": []
+    }
+  },
+  "sesler": {
+    "mert": {
+      "name": "Emrullah Uzun - Storyteller",
+      "id": "DpEiQMnL9WxMsymCsjPY",
+      "model": "eleven_v3"
+    },
+    "dis_ses": {
+      "name": "Fatih Yıldırım - Deep, Clear and Rich",
+      "id": "7VqWGAWwo2HMrylfKrcm",
+      "model": "eleven_v3"
+    },
+    "bilinmeyen": {
+      "name": "Derya - Dynamic and Friendly Narrator",
+      "id": "NNn9dv8zq2kUo7d3JSGG",
+      "model": "eleven_v3"
+    }
+  }
+}

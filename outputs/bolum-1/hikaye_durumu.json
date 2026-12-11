@@ -1,0 +1,94 @@
+{
+  "seri": "Gece 03:14 - İsimsiz Kutu",
+  "bolum": 1,
+  "bolum_adi": "Kapıya Bırakılan İsimsiz Kutu",
+  "durum": "oylama_aktif",
+  "secenekler": {
+    "A": "Kutuyu hemen aç!",
+    "B": "Kapıyı kilitle ve saklan!"
+  },
+  "oylar": {
+    "A": 0,
+    "B": 0
+  },
+  "toplam_yorum": 6,
+  "gecersiz_sayisi": 6,
+  "kazanan": null,
+  "kullanici_oylari": {},
+  "bolum2_dallari": {
+    "A": "Bölüm 2-A: Mert kutuyu açar. İçinden çıkan şey, 10 yıl sonraki Mert'in uyarısıdır... ama kapıdakiler artık içeri girmiştir.",
+    "B": "Bölüm 2-B: Mert kapıyı kilitler ve saklanır. Kapı kolu iner, kilit zorlanır... içeriden bir ses fısıldar: Aç artık."
+  },
+  "son_islem": "comment_ids_isaretlendi",
+  "published_media_ids": [
+    "18143061613652559",
+    "18656534188011238",
+    "18115161179268447"
+  ],
+  "islenen_comment_ids": [
+    "17958790110280228",
+    "18077064782494876",
+    "18112083107194691",
+    "18130381057807040",
+    "18174673489483554",
+    "18656111329020518"
+  ],
+  "published_premieres": [
+    {
+      "seri": 1,
+      "bolum": 1,
+      "media_id": "18143061613652559",
+      "dosya": "bolum1_viral.mp4"
+    },
+    {
+      "dizi": "Aynadaki Yabancı",
+      "bolum": 1,
+      "media_id": "18656534188011238",
+      "dosya": "outputs/aynadaki-yabanci/aynadaki-yabanci-bolum1-viral.mp4"
+    },
+    {
+      "dizi": "Gelecekten Fotoğraf",
+      "bolum": 1,
+      "media_id": "18115161179268447",
+      "dosya": "outputs/gelecekten-fotograf/gelecekten-fotograf-bolum1-viral.mp4"
+    }
+  ],
+  "series_status": {
+    "03:14 İsimsiz Kutu": {
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18143061613652559"
+      ]
+    },
+    "Aynadaki Yabancı": {
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18656534188011238"
+      ]
+    },
+    "Gelecekten Fotoğraf": {
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18115161179268447"
+      ]
+    }
+  },
+  "sesler": {
+    "mert": {
+      "name": "Mustafa Silici - Voice Actor",
+      "id": "fg8pljYEn5ahwjyOQaro",
+      "model": "eleven_v3"
+    },
+    "dis_ses": {
+      "name": "Fatih Yıldırım - Deep, Clear and Rich",
+      "id": "7VqWGAWwo2HMrylfKrcm",
+      "model": "eleven_v3"
+    },
+    "bilinmeyen": {
+      "name": "Emrullah Uzun - Storyteller",
+      "id": "DpEiQMnL9WxMsymCsjPY",
+      "model": "eleven_v3"
+    }
+  },
+  "son_guncelleme": "2026-12-11T12:18:04"
+}
