@@ -1,0 +1,5 @@
+# 2D Studyo - Telegram Ajan + Yorum Botu (Render.com background worker)
+# Calistirma: python telegram_ajan.py
+requests>=2.32.0
+Pillow>=10.4
+numpy>=1.26
