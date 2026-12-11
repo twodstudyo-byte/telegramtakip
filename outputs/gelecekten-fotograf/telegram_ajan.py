@@ -36,6 +36,7 @@ STATE_PATH = os.path.join(BASE, "telegram_durum.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 TG_API = "https://api.telegram.org/bot{token}/{method}"
+GROQ_URL = "https://groq.com/openai/v1/chat/completions"  # tam URL, ikileme yok
 
 
 # ---------------- env / ig modulu ----------------
@@ -323,7 +324,7 @@ def llm_turn_groq(cfg, user_text):
                 _send_msgs = ([msgs[0]] + msgs[1:][-4:]) if len(msgs) > 5 else msgs
                 body = {"model": model, "messages": _send_msgs, "tools": TOOL_SCHEMAS,
                         "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
-                r = requests.post("https://api.groq.com/openai/v1/chat/completions",
+                r = requests.post(GROQ_URL,
                                   data=json.dumps(body).encode("utf-8"),
                                   headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                                            "User-Agent": UA}, timeout=180)
@@ -448,54 +449,53 @@ def llm_turn_openrouter(cfg, user_text):
 
 
 def llm_turn_gemini(cfg, user_text):
+    """Resmi google-genai SDK ile function calling (ham JSON ayrıştırma yok)."""
+    from google import genai
+    from google.genai import types
+
     key = os.getenv("GEMINI_API_KEY", "").strip() or (cfg.get("gemini") or "").strip()
+    client = genai.Client(api_key=key)
     _preferred = cfg.get("gemini_model") or "gemini-2.5-flash-lite"
-    _models = list(dict.fromkeys([_preferred, "gemini-2.5-flash-lite", "gemini-flash-latest"]
-                                   + _gemini_models(key) + ["gemma-4-31b-it"]))[:8]
-    model = _models[0]
-    talks = []
-    user_msg = user_text
-    for _ in range(15):  # max_steps: 15 (dosya zincirleri icin)
-        prompt = (SYSTEM_PROMPT + "\n\n"
-                  "ARAC KULLANIM FORMATI: Sadece JSON dondur.\n"
-                  '{"tool":"dosya_oku","args":{"path":"..."}}\n'
-                  'veya {"tool":"dosya_yaz","args":{"path":"...","content":"..."}}\n'
-                  'veya {"tool":"komut_calistir","args":{"command":"..."}}\n'
-                  'veya {"tool":"git_push","args":{"message":"..."}}\n'
-                  'veya {"final":"kullaniciya cevabin"}\n'
-                  "Onceki arac sonuclari:\n" + "\n".join(talks) + "\nKullanici: " + user_msg)
-        body = {"contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.4, "maxOutputTokens": 4096}}
+    _models = list(dict.fromkeys([_preferred, "gemini-2.5-flash-lite", "gemini-2.5-flash"]
+                                   + _gemini_models(key)[:3] + ["gemma-4-31b-it"]))[:6]
+    _decls = []
+    for _t in TOOL_SCHEMAS:
+        _f = _t["function"]
+        _params = json.loads(json.dumps(_f["parameters"]).replace('"object"', '"OBJECT"').replace('"string"', '"STRING"'))
+        _decls.append(types.FunctionDeclaration(
+            name=_f["name"], description=_f["description"], parameters=_params))
+    last_err = None
+    for model in _models:
         try:
-            r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                data=json.dumps(body).encode("utf-8"),
-                headers={"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": UA},
-                timeout=180)
-            r.raise_for_status()
-        except Exception as _e:
-            _nxt = (_models.index(model) + 1) if model in _models else len(_models)
-            if _nxt < len(_models):
-                model = _models[_nxt]
-                talks.append(f"SISTEM: {model} modeline gecildi (onceki hata: {_e})")
-                continue
-            raise
-        parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
-        text = "".join(p.get("text", "") for p in parts).strip()
-        s, e = text.find("{"), text.rfind("}")
-        if s < 0:
-            return text or "Tamam."
-        obj = json.loads(text[s:e + 1])
-        if "final" in obj:
-            return obj["final"]
-        tool = obj.get("tool")
-        args = obj.get("args") or {}
-        try:
-            result = TOOL_EXEC[tool](args)
-        except Exception as ex:
-            result = f"HATA: {ex}"
-        talks.append(f"ARAC {tool} SONUCU: {str(result)[:8000]}")
-    return "Ajan dongusu sinirina ulasti."
+            contents = [types.Content(role="user", parts=[types.Part(text=user_text)])]
+            for _ in range(15):  # max_steps
+                resp = client.models.generate_content(
+                    model=model, contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=SYSTEM_PROMPT,
+                        tools=[types.Tool(function_declarations=_decls)],
+                        temperature=0.4, max_output_tokens=4096))
+                calls = resp.function_calls or []
+                if not calls:
+                    return resp.text or "Tamam."
+                contents.append(resp.candidates[0].content)
+                for call in calls:
+                    try:
+                        args = dict(call.args or {})
+                    except Exception:
+                        args = {}
+                    try:
+                        result = TOOL_EXEC[call.name](args)
+                    except Exception as ex:
+                        result = f"HATA: {ex}"
+                    contents.append(types.Content(role="user", parts=[
+                        types.Part.from_function_response(
+                            name=call.name, response={"result": str(result)[:12000]})]))
+            return "Ajan dongusu sinirina ulasti (15 adim)."
+        except Exception as e:
+            last_err = e
+            continue
+    raise last_err or RuntimeError("Gemini tum modeller basarisiz")
 
 
 def llm_turn(cfg, user_text):
