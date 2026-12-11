@@ -62,7 +62,7 @@ def env_cfg():
         "groq": env.get("GROQ_API_KEY", ""),
         "groq_model": env.get("GROQ_MODEL") or "llama-3.3-70b-versatile",
         "gemini": env.get("GEMINI_API_KEY", ""),
-        "gemini_model": env.get("GEMINI_MODEL") or "gemini-2.5-flash",
+        "gemini_model": env.get("GEMINI_MODEL") or "gemini-3-flash-preview",
     }
 
 
@@ -316,8 +316,10 @@ def llm_turn_groq(cfg, user_text):
     for model in candidates:
         msgs = list(messages)
         try:
-            for _ in range(6):
-                body = {"model": model, "messages": msgs, "tools": TOOL_SCHEMAS,
+            for _ in range(15):  # max_steps: dosya listeleme/okuma zincirleri icin genisletildi
+                # Gecmisi siskin tutma: sistem + son 6 mesaj (Groq 429 limitine takilmamak icin)
+                _send_msgs = ([msgs[0]] + msgs[1:][-6:]) if len(msgs) > 7 else msgs
+                body = {"model": model, "messages": _send_msgs, "tools": TOOL_SCHEMAS,
                         "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
                 r = requests.post("https://api.groq.com/openai/v1/chat/completions",
                                   data=json.dumps(body).encode("utf-8"),
@@ -351,11 +353,12 @@ def llm_turn_groq(cfg, user_text):
 
 
 def llm_turn_gemini(cfg, user_text):
-    model = cfg["gemini_model"]
+    _models = list(dict.fromkeys([cfg.get("gemini_model") or "gemini-3-flash-preview", "gemma-4-31b-it"]))
+    model = _models[0]
     key = cfg["gemini"]
     talks = []
     user_msg = user_text
-    for _ in range(6):
+    for _ in range(15):  # max_steps: 15 (dosya zincirleri icin)
         prompt = (SYSTEM_PROMPT + "\n\n"
                   "ARAC KULLANIM FORMATI: Sadece JSON dondur.\n"
                   '{"tool":"dosya_oku","args":{"path":"..."}}\n'
@@ -366,12 +369,20 @@ def llm_turn_gemini(cfg, user_text):
                   "Onceki arac sonuclari:\n" + "\n".join(talks) + "\nKullanici: " + user_msg)
         body = {"contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0.4, "maxOutputTokens": 4096}}
-        r = requests.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            data=json.dumps(body).encode("utf-8"),
-            headers={"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": UA},
-            timeout=180)
-        r.raise_for_status()
+        try:
+            r = requests.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                data=json.dumps(body).encode("utf-8"),
+                headers={"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": UA},
+                timeout=180)
+            r.raise_for_status()
+        except Exception as _e:
+            _nxt = (_models.index(model) + 1) if model in _models else len(_models)
+            if _nxt < len(_models):
+                model = _models[_nxt]
+                talks.append(f"SISTEM: {model} modeline gecildi (onceki hata: {_e})")
+                continue
+            raise
         parts = r.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts).strip()
         s, e = text.find("{"), text.rfind("}")
@@ -392,7 +403,13 @@ def llm_turn_gemini(cfg, user_text):
 
 def llm_turn(cfg, user_text):
     if cfg.get("groq"):
-        return llm_turn_groq(cfg, user_text)
+        try:
+            return llm_turn_groq(cfg, user_text)
+        except Exception as e:
+            # 429 / kota dolumu dahil her Groq hatasinda Gemini'ye otomatik gecis
+            print(f"Groq basarisiz ({e}); Gemini ({cfg.get('gemini_model')}) fallback deneniyor...", flush=True)
+            if not cfg.get("gemini"):
+                raise
     if cfg.get("gemini"):
         return llm_turn_gemini(cfg, user_text)
     return ("HATA: GROQ_API_KEY ve GEMINI_API_KEY yok. .env'e birini ekle.")

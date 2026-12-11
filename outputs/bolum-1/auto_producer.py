@@ -177,8 +177,37 @@ def groq_senaryo_uret(bolum_no, guest_name=None):
         if lines:
             break
     if not lines:
-        print(f"Groq: tum modeller basarisiz ({last_err}); builtin senaryoya dusuluyor.")
-        return None
+        # Gemini fallback: gemini-3-flash-preview -> gemma-4-31b-it (404/429 dahil her hatada siradakine gec)
+        _gk = env.get("GEMINI_API_KEY")
+        if _gk:
+            import urllib.request as _ur2
+            for _gm in dict.fromkeys([env.get("GEMINI_MODEL") or "gemini-3-flash-preview", "gemma-4-31b-it"]):
+                try:
+                    _body = {"contents": [{"parts": [{"text": prompt}]}],
+                             "generationConfig": {"responseMimeType": "application/json",
+                                                  "temperature": 0.7, "maxOutputTokens": 4096}}
+                    _req = _ur2.Request(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{_gm}:generateContent",
+                        data=json.dumps(_body).encode("utf-8"),
+                        headers={"x-goog-api-key": _gk, "Content-Type": "application/json",
+                                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"},
+                        method="POST")
+                    with _ur2.urlopen(_req, timeout=180) as _r:
+                        _resp = json.loads(_r.read())
+                    _parts = _resp.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                    _txt = "".join(p.get("text", "") for p in _parts)
+                    _s, _e = _txt.find("{"), _txt.rfind("}")
+                    _parsed = json.loads(_txt[_s:_e + 1]) if _s >= 0 else {}
+                    lines = _parsed.get("lines") or _parsed.get("senaryo") or []
+                    if lines:
+                        model = _gm
+                        break
+                except Exception as _ge:
+                    last_err = _ge
+                    continue
+        if not lines:
+            print(f"Groq+Gemini basarisiz ({last_err}); builtin senaryoya dusuluyor.")
+            return None
     # --- dogrulama: speaker/shot/text kilitli metinle birebir (konuk eki haric) ---
     if len(lines) != len(expected):
         print(f"Groq: satir sayisi uyumsuz ({len(lines)} != {len(expected)}), builtin kullaniliyor.")
