@@ -56,40 +56,40 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:33:12",
+  "son_guncelleme": "2026-12-11T21:34:32",
   "islenen_comment_ids": [
     "18112083107194691"
   ],
   "karakter_profili": {
     "ana_karakter": {
-      "isim": "Efe",
-      "yas_grubu": "yasli",
-      "cinsiyet": "erkek",
-      "sac_stili": "uzun_dalgalı",
-      "sac_rengi": "#4A2F2A",
-      "sakal_biyik": "koyu_sakal",
-      "kiyafet_tipi": "kaban",
-      "kiyafet_rengi": "#2C3E50",
-      "aksesuar": "gözlük"
+      "isim": "Zeynep",
+      "yas_grubu": "orta",
+      "cinsiyet": "kadin",
+      "sac_stili": "kisa daginik",
+      "sac_rengi": "#34261E",
+      "sakal_biyik": "yok",
+      "kiyafet_tipi": "pijama takimi",
+      "kiyafet_rengi": "#60646C",
+      "aksesuar": "gozluk"
     },
     "ikinci_karakter": {
-      "isim": "Lara",
-      "rol": "arkadaş",
-      "gorunum_ozeti": "kısa_kırmızı_şapka ve deri ceket"
+      "isim": "Amir",
+      "rol": "ust amir / gizemli yetkili",
+      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
     },
     "mekan_paleti": {
-      "mekan_adi": "Eski Bina Koridoru",
-      "ana_arka_plan_rengi": "#1B263B",
-      "tek_isik_kaynagi_rengi": "#FFD700",
-      "atmosfer_efekti": "sis"
+      "mekan_adi": "Ayna karsisi los oda",
+      "ana_arka_plan_rengi": "#14202E",
+      "tek_isik_kaynagi_rengi": "#9FC8E8",
+      "atmosfer_efekti": "ekran_pariltisi"
     }
   },
   "sahne_paleti": {
-    "mekan_adi": "Eski Bina Koridoru",
-    "ana_arka_plan_rengi": "#1B263B",
-    "tek_isik_kaynagi_rengi": "#FFD700",
-    "atmosfer_efekti": "sis",
-    "rig_profil_anahtari": "varsayilan",
-    "uretim": "llm-groq:openai/gpt-oss-120b"
+    "mekan_adi": "Ayna karsisi los oda",
+    "ana_arka_plan_rengi": "#14202E",
+    "tek_isik_kaynagi_rengi": "#9FC8E8",
+    "atmosfer_efekti": "ekran_pariltisi",
+    "rig_profil_anahtari": "pijama",
+    "uretim": "yedek-deterministik"
   }
 }

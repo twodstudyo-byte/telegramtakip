@@ -108,9 +108,8 @@ def _rig_ayar():
     aks = str(ana.get("aksesuar") or "").lower()
     if "sapka" in aks or "\u015fapka" in aks:
         over["cap"] = True
-    sakal = str(ana.get("sakal_biyik") or "").strip().lower()
-    if ana.get("yas_grubu") == "yasli" or (sakal and sakal not in ("yok", "none", "-")):
-        over["beard"] = True
+    _gri = (max(sac) - min(sac) <= 45) and min(sac) >= 110
+    over["beard"] = bool(ana.get("yas_grubu") == "yasli" and _gri)
     return key, over
 
 

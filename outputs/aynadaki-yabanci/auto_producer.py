@@ -665,7 +665,15 @@ def _profil_gecerli(prof, available):
         ana, iki, mek = prof.get("ana_karakter") or {}, prof.get("ikinci_karakter") or {}, prof.get("mekan_paleti") or {}
         import re as _re
         hex_ok = lambda v: bool(_re.match(r"^#[0-9a-fA-F]{6}$", str(v or "")))
-        return bool(
+        sac_hex = str(ana.get("sac_rengi") or "")
+        gri = False
+        if _re.match(r"^#[0-9a-fA-F]{6}$", sac_hex):
+            ch = [int(sac_hex[i:i + 2], 16) for i in (1, 3, 5)]
+            gri = (max(ch) - min(ch) <= 45) and min(ch) >= 110
+        tutarli = not (ana.get("yas_grubu") == "yasli" and not gri) \
+            and not (prof.get("rig_profil_anahtari") == "fenerci"
+                     and not (ana.get("yas_grubu") == "yasli" and gri))
+        return bool(tutarli and
             str(ana.get("isim", "")).strip() and str(ana.get("isim", "")).strip().lower() != "mert"
             and ana.get("yas_grubu") in ("genc", "orta", "yasli")
             and all(str(ana.get(k, "")).strip() for k in ("cinsiyet", "sac_stili", "sakal_biyik", "kiyafet_tipi", "aksesuar"))

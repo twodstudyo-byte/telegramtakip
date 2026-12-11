@@ -56,37 +56,37 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:33:19",
+  "son_guncelleme": "2026-12-11T21:34:37",
   "karakter_profili": {
     "ana_karakter": {
-      "isim": "Ali",
-      "yas_grubu": "yasli",
+      "isim": "Murat",
+      "yas_grubu": "orta",
       "cinsiyet": "erkek",
-      "sac_stili": "tutarli",
-      "sac_rengi": "#4A3F2C",
-      "sakal_biyik": "tutarli",
-      "kiyafet_tipi": "casual",
-      "kiyafet_rengi": "#8B4513",
-      "aksesuar": "kask"
+      "sac_stili": "kisa daginik",
+      "sac_rengi": "#34261E",
+      "sakal_biyik": "yok",
+      "kiyafet_tipi": "pijama takimi",
+      "kiyafet_rengi": "#60646C",
+      "aksesuar": "gozluk"
     },
     "ikinci_karakter": {
-      "isim": "Elif",
-      "rol": "fotograf",
-      "gorunum_ozeti": "kısa saçlı, gözlükli"
+      "isim": "Kaan",
+      "rol": "telsizdeki supheli yardimci",
+      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
     },
     "mekan_paleti": {
-      "mekan_adi": "Gelecek Şehir",
-      "ana_arka_plan_rengi": "#2E3B4E",
-      "tek_isik_kaynagi_rengi": "#FFD700",
-      "atmosfer_efekti": "fener"
+      "mekan_adi": "Karanlik yatak odasi, telefon isigi",
+      "ana_arka_plan_rengi": "#14202E",
+      "tek_isik_kaynagi_rengi": "#9FC8E8",
+      "atmosfer_efekti": "ekran_pariltisi"
     }
   },
   "sahne_paleti": {
-    "mekan_adi": "Gelecek Şehir",
-    "ana_arka_plan_rengi": "#2E3B4E",
-    "tek_isik_kaynagi_rengi": "#FFD700",
-    "atmosfer_efekti": "fener",
-    "rig_profil_anahtari": "gorevli",
-    "uretim": "llm-groq:openai/gpt-oss-20b"
+    "mekan_adi": "Karanlik yatak odasi, telefon isigi",
+    "ana_arka_plan_rengi": "#14202E",
+    "tek_isik_kaynagi_rengi": "#9FC8E8",
+    "atmosfer_efekti": "ekran_pariltisi",
+    "rig_profil_anahtari": "pijama",
+    "uretim": "yedek-deterministik"
   }
 }
