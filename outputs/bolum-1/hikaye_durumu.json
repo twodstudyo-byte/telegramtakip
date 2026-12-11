@@ -19,11 +19,12 @@
     "A": "Bölüm 2-A: Mert kutuyu açar. İçinden çıkan şey, 10 yıl sonraki Mert'in uyarısıdır... ama kapıdakiler artık içeri girmiştir.",
     "B": "Bölüm 2-B: Mert kapıyı kilitler ve saklanır. Kapı kolu iner, kilit zorlanır... içeriden bir ses fısıldar: Aç artık."
   },
-  "son_islem": "comment_ids_isaretlendi",
+  "son_islem": "karakter_profili_uretildi",
   "published_media_ids": [
     "18143061613652559",
     "18656534188011238",
-    "18115161179268447"
+    "18115161179268447",
+    "18392921485232704"
   ],
   "islenen_comment_ids": [
     "17958790110280228",
@@ -51,6 +52,12 @@
       "bolum": 1,
       "media_id": "18115161179268447",
       "dosya": "outputs/gelecekten-fotograf/gelecekten-fotograf-bolum1-viral.mp4"
+    },
+    {
+      "dizi": "DENIZ FENERI BEKÇISI",
+      "bolum": 1,
+      "media_id": "18392921485232704",
+      "dosya": "deniz-feneri-bolum1.mp4"
     }
   ],
   "series_status": {
@@ -71,6 +78,12 @@
       "media_ids": [
         "18115161179268447"
       ]
+    },
+    "DENIZ FENERI BEKÇISI": {
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18392921485232704"
+      ]
     }
   },
   "sesler": {
@@ -90,5 +103,37 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T12:18:04"
+  "son_guncelleme": "2026-12-11T21:23:56",
+  "karakter_profili": {
+    "ana_karakter": {
+      "isim": "Kerem",
+      "yas_grubu": "orta",
+      "cinsiyet": "erkek",
+      "sac_stili": "kisa daginik",
+      "sac_rengi": "#34261E",
+      "sakal_biyik": "yok",
+      "kiyafet_tipi": "pijama takimi",
+      "kiyafet_rengi": "#60646C",
+      "aksesuar": "gozluk"
+    },
+    "ikinci_karakter": {
+      "isim": "Amir",
+      "rol": "ust amir / gizemli yetkili",
+      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+    },
+    "mekan_paleti": {
+      "mekan_adi": "Gece koridoru ve masa sirasi",
+      "ana_arka_plan_rengi": "#14202E",
+      "tek_isik_kaynagi_rengi": "#9FC8E8",
+      "atmosfer_efekti": "yagmur"
+    }
+  },
+  "sahne_paleti": {
+    "mekan_adi": "Gece koridoru ve masa sirasi",
+    "ana_arka_plan_rengi": "#14202E",
+    "tek_isik_kaynagi_rengi": "#9FC8E8",
+    "atmosfer_efekti": "yagmur",
+    "rig_profil_anahtari": "pijama",
+    "uretim": "yedek-deterministik"
+  }
 }

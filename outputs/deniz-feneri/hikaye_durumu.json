@@ -19,13 +19,24 @@
     "A": "Bölüm 2-A: Bekçi merdivenden iner. Aşağıdaki adam ona döner... Kendi yaşlı yüzüdür.",
     "B": "Bölüm 2-B: Bekçi ışığı yakar ve bekler. Sisın içindeki gemi yaklaşır; güvertede torunu durmaktadır."
   },
-  "son_islem": "deniz_feneri_baslangic",
-  "published_media_ids": [],
-  "published_premieres": [],
+  "son_islem": "karakter_profili_uretildi",
+  "published_media_ids": [
+    "18392921485232704"
+  ],
+  "published_premieres": [
+    {
+      "dizi": "DENIZ FENERI BEKÇISI",
+      "bolum": 1,
+      "media_id": "18392921485232704",
+      "dosya": "deniz-feneri-bolum1.mp4"
+    }
+  ],
   "series_status": {
     "Deniz Feneri Bekçisi": {
-      "son_yayinlanan_bolum": 0,
-      "media_ids": []
+      "son_yayinlanan_bolum": 1,
+      "media_ids": [
+        "18392921485232704"
+      ]
     }
   },
   "sesler": {
@@ -44,5 +55,38 @@
       "id": "NNn9dv8zq2kUo7d3JSGG",
       "model": "eleven_v3"
     }
+  },
+  "son_guncelleme": "2026-12-11T21:23:58",
+  "karakter_profili": {
+    "ana_karakter": {
+      "isim": "Murat",
+      "yas_grubu": "yasli",
+      "cinsiyet": "erkek",
+      "sac_stili": "kisa kir daginik",
+      "sac_rengi": "#A8A8AA",
+      "sakal_biyik": "beyaz kir sakal ve biyik",
+      "kiyafet_tipi": "kalin denizci montu",
+      "kiyafet_rengi": "#C6A63E",
+      "aksesuar": "yipranmis denizci sapkasi"
+    },
+    "ikinci_karakter": {
+      "isim": "Kaan",
+      "rol": "telsizdeki supheli yardimci",
+      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+    },
+    "mekan_paleti": {
+      "mekan_adi": "Deniz feneri kulesi ve isik odasi",
+      "ana_arka_plan_rengi": "#14202E",
+      "tek_isik_kaynagi_rengi": "#FFD9A0",
+      "atmosfer_efekti": "fener"
+    }
+  },
+  "sahne_paleti": {
+    "mekan_adi": "Deniz feneri kulesi ve isik odasi",
+    "ana_arka_plan_rengi": "#14202E",
+    "tek_isik_kaynagi_rengi": "#FFD9A0",
+    "atmosfer_efekti": "fener",
+    "rig_profil_anahtari": "fenerci",
+    "uretim": "yedek-deterministik"
   }
 }

@@ -310,10 +310,52 @@ if _prompt_token_estimate() > 800:  # guvenlik: sistem metnini kisalt
     SYSTEM_PROMPT = SYSTEM_PROMPT[:2400]
 
 
+_GROQ_CACHE = {}
+
+
+def _groq_models(key):
+    """Groq /v1/models listesinden aktif chat modellerini kesfeder (kadirlan model 404'lerine karsi)."""
+    if key in _GROQ_CACHE:
+        return _GROQ_CACHE[key]
+    out = []
+    try:
+        r = requests.get("https://api.groq.com/openai/v1/models",
+                         headers={"Authorization": f"Bearer {key}", "User-Agent": UA}, timeout=60)
+        r.raise_for_status()
+        for m in r.json().get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and not any(x in low for x in ("whisper", "tts", "image", "audio", "guard", "orpheus")):
+                out.append(mid)
+    except Exception as e:
+        print("Groq model kesfi basarisiz:", e, flush=True)
+
+    def _rank(nm):
+        low = nm.lower()
+        if low == "llama-3.3-70b-versatile":
+            return (0, low)
+        if "gpt-oss-120b" in low:
+            return (1, low)
+        if "llama" in low and "70b" in low:
+            return (2, low)
+        if "gpt-oss" in low:
+            return (3, low)
+        if "llama" in low:
+            return (4, low)
+        if "qwen" in low or "gemma" in low:
+            return (5, low)
+        return (6, low)
+
+    out.sort(key=_rank)
+    _GROQ_CACHE[key] = out
+    return out
+
+
 def llm_turn_groq(cfg, user_text):
     key = (cfg.get("groq") or "").strip()
     primary = cfg["groq_model"]
-    candidates = [primary]  # 1. sira: yalniz Groq llama; hata -> Gemini kesif -> OpenRouter free
+    # Birincil model kaldirildiysa (404) kesfedilen aktif chat modellerine dus
+    candidates = list(dict.fromkeys([primary] + _groq_models(key)))[:4] if key else [primary]
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_text}]
     last_err = None
@@ -511,20 +553,20 @@ def llm_turn_gemini(cfg, user_text):
 
 
 def llm_turn(cfg, user_text):
-    """Sessiz coklu-model zinciri: Groq -> Gemini (otomatik kesif) -> OpenRouter (free)."""
+    """Sessiz coklu-model zinciri: Gemini (resmi google-genai SDK, gemini-2.5-flash-lite) -> Groq (yedek) -> OpenRouter (free)."""
     errs = []
-    if cfg.get("groq"):
-        try:
-            return llm_turn_groq(cfg, user_text)
-        except Exception as e:
-            errs.append(f"Groq: {e}")
-            print(f"Groq basarisiz ({e}); Gemini'ye geciliyor...", flush=True)
     if cfg.get("gemini"):
         try:
             return llm_turn_gemini(cfg, user_text)
         except Exception as e:
             errs.append(f"Gemini: {e}")
-            print(f"Gemini basarisiz ({e}); OpenRouter'a geciliyor...", flush=True)
+            print(f"Gemini basarisiz ({e}); Groq'a geciliyor...", flush=True)
+    if cfg.get("groq"):
+        try:
+            return llm_turn_groq(cfg, user_text)
+        except Exception as e:
+            errs.append(f"Groq: {e}")
+            print(f"Groq basarisiz ({e}); OpenRouter'a geciliyor...", flush=True)
     if cfg.get("openrouter"):
         try:
             return llm_turn_openrouter(cfg, user_text)

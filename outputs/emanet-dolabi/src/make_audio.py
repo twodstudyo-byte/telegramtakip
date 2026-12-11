@@ -45,6 +45,7 @@ EP = os.path.dirname(HERE)                       # outputs/bolum-1
 VOICE_DIR = os.path.join(EP, "assets", "voice")
 os.makedirs(VOICE_DIR, exist_ok=True)
 SR = 44100
+STABILITY = 0.30  # AGENTS: dengeli stability (tum replikler, onbellek anahtarina dahil)
 
 
 def find_key():
@@ -168,7 +169,7 @@ def tts_once(key, vid, tts_text, stab, speed, sp):
     for model in order:
         clean = tts_text if model == "eleven_v3" else re.sub(r"\[[^\]]+\]", "", tts_text).strip()
         # AGENTS 4.14: stability 0.25, style 0.75 (duygulu ama takilmasiz net tonlama)
-        stab_v = 0.25
+        stab_v = STABILITY
         style_v = 0.75
         body = {
             "text": clean,
@@ -196,7 +197,7 @@ def gen_lines(key, voices):
     for sp, shot, display, tts_text, stab, speed in LINES:
         counters[sp] = counters.get(sp, 0) + 1
         # cache key includes voice_id + settings + text so voice/style updates regenerate cleanly
-        sig = f"{voices[sp]['id']}|{stab}|{speed}|{tts_text}"
+        sig = f"{voices[sp]['id']}|{STABILITY}|{speed}|{tts_text}"
         _h = hashlib.sha256(sig.encode("utf-8")).hexdigest()[:8]
         fname = f"{sp}-{counters[sp]:02d}-{_h}.mp3"
         path = os.path.join(VOICE_DIR, fname)
@@ -387,7 +388,7 @@ def main():
         items.append({"i": pos, "speaker": sp, "shot": shot, "text": text,
                       "wav": wav_name, "start": round(total_cursor, 3),
                       "dur": round(dur, 3), "pre": 0.45})
-        total_cursor += dur + (GAPS[pos] if pos < len(GAPS) else 0.25)
+        total_cursor += dur + (GAPS[pos] if pos < len(GAPS) else 0.45)
 
     # Final secim ekrani icin ekstra dusunme payi (toplam hedef 25-30 sn)
     total = round(max(25.5, total_cursor + 0.25), 3)

@@ -340,9 +340,12 @@ def _phone_grip_fingers(d, k, center, angle_deg, sgn=1, skin=(228, 178, 140, 255
 
 def draw_mert(head_w=460, mouth="closed", eyes="normal", brow="normal", gaze=(0.0, 0.0),
               tilt=0.0, breath=0.0, armL=14, armR=22, elbowL=18, elbowR=18,
-              prop=None, hand_over_mouth=False, eyes_open=1.0, profile="varsayilan"):
+              prop=None, hand_over_mouth=False, eyes_open=1.0, profile="varsayilan", pal_override=None):
     pal = PROFILES.get(profile, PROFILES["varsayilan"])
-    key = (profile, int(head_w), mouth, eyes, brow, round(gaze[0] * 2) / 2, round(gaze[1] * 2) / 2,
+    if pal_override:
+        pal = dict(pal)
+        pal.update(pal_override)
+    key = (profile, repr(sorted((pal_override or {}).items())), int(head_w), mouth, eyes, brow, round(gaze[0] * 2) / 2, round(gaze[1] * 2) / 2,
            round(tilt), round(breath * 4) / 4, round(armL / 4) * 4, round(armR / 4) * 4,
            round(elbowL / 6) * 6, round(elbowR / 6) * 6, prop, hand_over_mouth, round(eyes_open * 8) / 8)
     if key in _cache:

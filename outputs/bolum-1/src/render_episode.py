@@ -40,6 +40,115 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EP = os.path.dirname(HERE)
+
+# --- Dinamik bolum verisi: kartlar.json + hikaye_durumu.json profili (auto_producer yazar) ---
+_KARTLAR = None
+_DURUM = None
+
+
+def _kartlar():
+    global _KARTLAR
+    if _KARTLAR is None:
+        try:
+            with open(os.path.join(EP, "kartlar.json"), encoding="utf-8") as _f:
+                _KARTLAR = json.load(_f) or {}
+        except Exception:
+            _KARTLAR = {}
+    return _KARTLAR
+
+
+def _bolum_rozeti(fallback):
+    k = _kartlar()
+    n = k.get("bolum")
+    if not n:
+        return fallback
+    adi = str(k.get("bolum_adi") or "").strip()
+    if adi and "\u2022" in fallback:
+        return "B\u00d6L\u00dcM %d \u2022 %s" % (int(n), adi.replace("i", "\u0130").replace("\u0131", "I").upper()[:26])
+    return "B\u00d6L\u00dcM %d" % int(n)
+
+
+def _durum():
+    global _DURUM
+    if _DURUM is None:
+        try:
+            with open(os.path.join(EP, "hikaye_durumu.json"), encoding="utf-8") as _f:
+                _DURUM = json.load(_f) or {}
+        except Exception:
+            _DURUM = {}
+    return _DURUM
+
+
+def _hex_rgb(v, fallback):
+    try:
+        v = str(v or "").strip().lstrip("#")
+        return tuple(int(v[i:i + 2], 16) for i in (0, 2, 4))
+    except Exception:
+        return fallback
+
+
+def _shade(rgb, f):
+    return tuple(max(0, min(255, int(c * f))) for c in rgb)
+
+
+def _rig_ayar():
+    """hikaye_durumu karakter_profili -> (rig profil anahtari, pal_override dict)."""
+    st = _durum()
+    pal_state = st.get("sahne_paleti") or {}
+    key = str(pal_state.get("rig_profil_anahtari") or "").strip()
+    prof = st.get("karakter_profili") or {}
+    ana = prof.get("ana_karakter") or {}
+    if not ana and not key:
+        return "", {}
+    sac = _hex_rgb(ana.get("sac_rengi"), (52, 38, 30))
+    kiy = _hex_rgb(ana.get("kiyafet_rengi"), (60, 87, 99))
+    over = {"hair": sac, "hair_dark": _shade(sac, 0.72), "hair_light": _shade(sac, 1.45),
+            "hood_top": kiy, "hood_bot": _shade(kiy, 0.62),
+            "arm_dark": _shade(kiy, 0.78), "arm_mid": kiy, "arm_fore": _shade(kiy, 0.85)}
+    aks = str(ana.get("aksesuar") or "").lower()
+    if "sapka" in aks or "\u015fapka" in aks:
+        over["cap"] = True
+    sakal = str(ana.get("sakal_biyik") or "").strip().lower()
+    if ana.get("yas_grubu") == "yasli" or (sakal and sakal not in ("yok", "none", "-")):
+        over["beard"] = True
+    return key, over
+
+
+_RIG_KEY, _RIG_PAL = _rig_ayar()
+
+_GRADE_LAYER = None
+_GRADE_CACHED = False
+
+
+def _sahne_grade(cv):
+    """sahne_paleti renk derecesi: tek katman onbellek + hafif isik halesi."""
+    global _GRADE_LAYER, _GRADE_CACHED
+    if not _GRADE_CACHED:
+        _GRADE_CACHED = True
+        pal = (_durum().get("sahne_paleti") or {})
+        ana_c = _hex_rgb(pal.get("ana_arka_plan_rengi"), None) if pal.get("ana_arka_plan_rengi") else None
+        isik = _hex_rgb(pal.get("tek_isik_kaynagi_rengi"), (255, 217, 160))
+        atm = str(pal.get("atmosfer_efekti") or "")
+        if ana_c:
+            layer = Image.new("RGBA", cv.size, (0, 0, 0, 0))
+            layer.alpha_composite(Image.new("RGBA", cv.size, ana_c + (26,)))
+            glow = Image.new("RGBA", cv.size, (0, 0, 0, 0))
+            gd = ImageDraw.Draw(glow)
+            r = 360 if atm == "fener" else 280
+            a = 95 if atm == "fener" else 65
+            cx, cy = int(W * 0.5), int(H * 0.38)
+            gd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=isik + (a,))
+            layer.alpha_composite(glow.filter(ImageFilter.GaussianBlur(90)))
+            if atm == "sis":
+                layer.alpha_composite(Image.new("RGBA", cv.size, (190, 205, 225, 22)))
+            _GRADE_LAYER = layer
+    if _GRADE_LAYER is not None and cv.size == _GRADE_LAYER.size:
+        out = cv.convert("RGBA")
+        out.alpha_composite(_GRADE_LAYER)
+        return out
+    return cv
+
+
 sys.path.insert(0, HERE)
 import bg_painterly as bgp  # noqa: E402
 from mert_rig import draw_mert  # noqa: E402
@@ -77,7 +186,10 @@ ITEMS = TL["items"]
 TOTAL = TL["total"]
 EVENTS = TL["events"]
 BY_SHOT = {it["shot"]: it for it in ITEMS}
-SHOT_START = {s: (0.0 if s == 0 else round(it["start"] - it["pre"], 3)) for s, it in BY_SHOT.items()}
+SHOT_START = {}
+for _it in ITEMS:
+    if _it["shot"] not in SHOT_START:
+        SHOT_START[_it["shot"]] = 0.0 if _it is ITEMS[0] else round(_it["start"] - _it["pre"], 3)
 SHOT_END = {}
 for s in sorted(BY_SHOT):
     nxt = [x for x in BY_SHOT if x > s]
@@ -212,7 +324,11 @@ SHOT_BG = {
 }
 
 
-def bg_frame(name, fx, fy, u):
+def bg_frame(*a, **k):
+    return _sahne_grade(_bg_frame_ham(*a, **k))
+
+
+def _bg_frame_ham(name, fx, fy, u):
     big = BG_BIG[name]
     bw, bh = big.size
     # u=0 genis, u=1 yakin (push_in) veya tersi; kirpma penceresi kayar
@@ -329,7 +445,7 @@ def draw_note_closeup(cv, t, u=1.0):
     for yy in range(150, h - 10, 62):
         d.line([(58, yy), (w - 24, yy)], fill=(140, 158, 188, 95), width=3)
     d.line([(150, 34), (150, h + 22)], fill=(214, 120, 120, 110), width=3)
-    lines = ["Sakın ışığı açma,", "seni izliyorlar!"]
+    lines = ["ARKANA", "BAKMA."]
     yy = 205
     for ln in lines:
         d.text((416, yy), ln, fill=(52, 40, 34, 255), font=_hand_font(70), anchor="mm")
@@ -368,7 +484,7 @@ def draw_title(cv, t):
     a = 255
     d.text((W // 2, 302), "03:14 · İSİMSİZ KUTU", fill=(255, 255, 255, a), font=font(46), anchor="mm",
            stroke_width=2, stroke_fill=(0, 0, 0, a))
-    d.text((W // 2, 356), "BÖLÜM 1", fill=(255, 214, 140, a), font=font(30), anchor="mm",
+    d.text((W // 2, 356), _bolum_rozeti("BÖLÜM 2"), fill=(255, 214, 140, a), font=font(30), anchor="mm",
            stroke_width=2, stroke_fill=(0, 0, 0, a))
 
 
@@ -556,9 +672,10 @@ def draw_ab(cv, t, alpha):
     pulse = 1.0 + 0.018 * math.sin(t * 3.4)
     bw, bh = int(880 * pulse), int(150 * pulse)
     x0 = (W - bw) // 2
+    _k = _kartlar()
     specs = [
-        ("A", "KUTUYU HEMEN AÇ!", "İçindekine hemen bak!", (255, 84, 64)),
-        ("B", "KAPIYI KİLİTLE VE SAKLAN!", "Kapıyı kilitle, saklan!", (72, 160, 255)),
+        ("A", str(_k.get("A") or 'ARKANA BAK!'), str(_k.get("A_aciklama") or 'Gölgeye bak, gerçeği gör!'), (255, 84, 64)),
+        ("B", str(_k.get("B") or 'GÖZÜNÜ KAPAT VE BEKLE!'), str(_k.get("B_aciklama") or 'Gözünü kapat, bekle!'), (72, 160, 255)),
     ]
     y = 4
     for idx, (letter, big, small, accent) in enumerate(specs):
@@ -647,7 +764,7 @@ def draw_frame(t):
         bg_name4, fx4, fy4, _p4 = SHOT_BG[4]
         span4 = max(SHOT_END[shot] - SHOT_START[shot], .01)
         cv = bg_frame(bg_name4, fx4, fy4, ease(clamp((t - SHOT_START[shot]) / span4)))
-        draw_phone_ui(cv, t, it)
+        draw_phone_ui(cv, t, subtitle_item(t) or it)
         draw_title(cv, t)
         return cv
     bg_name, fx, fy, push = SHOT_BG[shot]
@@ -679,7 +796,7 @@ def draw_frame(t):
                                gaze=pose["gaze"], tilt=tilt, breath=br,
                                armL=pose["armL"], armR=pose["armR"] + extra_r, elbowL=pose["elbowL"],
                                elbowR=pose["elbowR"] + extra_e, prop=pose["prop"],
-                               hand_over_mouth=pose["hom"], eyes_open=eo)
+                               hand_over_mouth=pose["hom"], eyes_open=eo, profile=(_RIG_KEY or "varsayilan"), pal_override=_RIG_PAL)
         nx, ny = pose["neck"]
         cv.alpha_composite(layer, (int(nx - piv[0] + buzz_shake), int(ny - piv[1] + bob)))
     # aksesuarlar (yeni viral kurgu: 0 dis ses / 1 el yazisi sok / 2 not close-up / 3 panik / 5 final)
@@ -707,8 +824,10 @@ def draw_frame(t):
     cv.alpha_composite(dust_layer(t))
     sub = subtitle_item(t)
     # AGENTS 4.5 final duzeni: shot5'te altyazi GIZLI (A/B kartlariyla cakisma yok)
-    if shot == 5:
+    if shot == 5 and sub is not None and sub is ITEMS[-1]:
         pass
+    elif shot == 5:
+        draw_subtitle(cv, sub, t)
     elif shot == 0:
         draw_subtitle(cv, sub, t, y0=1345)  # kutunun altina tasmasin
     elif shot == 4:

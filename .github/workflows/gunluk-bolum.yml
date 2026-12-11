@@ -1,0 +1,100 @@
+name: 2D Studyo Gunluk Bolum (20:00 TR)
+
+# Her aksam 20:00 Turkiye (17:00 UTC, TR sabit UTC+3) + manuel Run workflow.
+# Sabit bolum/cikti YOK: auto_producer hikaye_durumu.json'dan siradaki bolumu bulur,
+# basligi/cikiyi kendi cozer. Varsayilan mod=onay: once Telegram (@ayasi2bot admin)
+# onizlemesi gonderilir; dogrudan yayin yalniz mod=yayinla ile (manuel).
+on:
+  schedule:
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+    inputs:
+      seri_adi:
+        description: "Dizi adi (rozet; bos birakilirsa 03:14 varsayilan)"
+        required: false
+        default: "03:14 İSİMSİZ KUTU"
+      mod:
+        description: "onay = Telegram onizleme beklet, yayinla = dogrudan yayinla"
+        required: true
+        default: "onay"
+        type: choice
+        options:
+          - onay
+          - yayinla
+      baslik:
+        description: "Kapak basligi (bos = yeni senaryonun basligi)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gunluk-bolum
+  cancel-in-progress: false
+
+env:
+  ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+  INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+  INSTAGRAM_ACCOUNT_ID: ${{ secrets.INSTAGRAM_ACCOUNT_ID }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_ADMIN_ID: ${{ secrets.TELEGRAM_ADMIN_ID }}
+
+jobs:
+  uretim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: FFmpeg + bagimliliklar
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -r outputs/bolum-1/requirements.txt
+      - name: Siradaki bolumu uret (hikaye_durumu.json -> Telegram onizleme)
+        run: |
+          SERI="${{ inputs.seri_adi }}"
+          [ -z "$SERI" ] && SERI="03:14 İSİMSİZ KUTU"
+          BASLIK="${{ inputs.baslik }}"
+          MODE="${{ inputs.mod }}"
+          [ -z "$MODE" ] && MODE="onay"
+          ARGS=(--seri-adi "$SERI")
+          [ -n "$BASLIK" ] && ARGS+=(--baslik "$BASLIK")
+          if [ "$MODE" = "yayinla" ]; then
+            ARGS+=(--yayinla)
+          else
+            ARGS+=(--telegram-onay)
+          fi
+          echo "Calistiriliyor: python outputs/bolum-1/auto_producer.py ${ARGS[*]}"
+          python outputs/bolum-1/auto_producer.py "${ARGS[@]}"
+      - name: Artefaktlar (mp4/kapak/STT raporu/senaryo)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bolum-${{ github.run_number }}
+          path: |
+            outputs/bolum-1/bolum*_final.mp4
+            outputs/bolum-1/kapak.jpg
+            outputs/bolum-1/stt_raporu.json
+            outputs/bolum-1/son_uretim.json
+            outputs/bolum-1/kartlar.json
+            outputs/bolum-1/groq_senaryo_bolum*.json
+          retention-days: 30
+          if-no-files-found: warn
+      - name: Durumu kaydet
+        if: success()
+        run: |
+          git config user.name "2D Studyo Bot"
+          git config user.email "bot@twodstudyo.local"
+          git add outputs/bolum-1/hikaye_durumu.json outputs/bolum-1/kartlar.json outputs/bolum-1/stt_raporu.json outputs/bolum-1/son_uretim.json outputs/bolum-1/groq_senaryo_bolum*.json || true
+          if git diff --cached --quiet; then
+            echo "Kaydedilecek durum degisikligi yok."
+          else
+            git commit -m "otomat: gunluk bolum durumu (hikaye_durumu/kartlar/STT)"
+            git push
+          fi

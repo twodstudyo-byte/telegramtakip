@@ -19,7 +19,7 @@
     "A": "Bölüm 2-A: Mert fotoğrafa bakmaya devam eder. Fotoğraftaki Mert yataktan kalkar ve kameraya yürür.",
     "B": "Bölüm 2-B: Mert telefonu kırar ve kaçar. Telefonun kırık ekranında hâlâ kendi fotoğrafı gülümsemektedir."
   },
-  "son_islem": "yayinlandi",
+  "son_islem": "karakter_profili_uretildi",
   "published_media_ids": [
     "18115161179268447"
   ],
@@ -55,5 +55,38 @@
       "id": "DpEiQMnL9WxMsymCsjPY",
       "model": "eleven_v3"
     }
+  },
+  "son_guncelleme": "2026-12-11T21:24:00",
+  "karakter_profili": {
+    "ana_karakter": {
+      "isim": "Murat",
+      "yas_grubu": "orta",
+      "cinsiyet": "erkek",
+      "sac_stili": "kisa daginik",
+      "sac_rengi": "#34261E",
+      "sakal_biyik": "yok",
+      "kiyafet_tipi": "pijama takimi",
+      "kiyafet_rengi": "#60646C",
+      "aksesuar": "gozluk"
+    },
+    "ikinci_karakter": {
+      "isim": "Kaan",
+      "rol": "telsizdeki supheli yardimci",
+      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+    },
+    "mekan_paleti": {
+      "mekan_adi": "Karanlik yatak odasi, telefon isigi",
+      "ana_arka_plan_rengi": "#14202E",
+      "tek_isik_kaynagi_rengi": "#9FC8E8",
+      "atmosfer_efekti": "ekran_pariltisi"
+    }
+  },
+  "sahne_paleti": {
+    "mekan_adi": "Karanlik yatak odasi, telefon isigi",
+    "ana_arka_plan_rengi": "#14202E",
+    "tek_isik_kaynagi_rengi": "#9FC8E8",
+    "atmosfer_efekti": "ekran_pariltisi",
+    "rig_profil_anahtari": "pijama",
+    "uretim": "yedek-deterministik"
   }
 }

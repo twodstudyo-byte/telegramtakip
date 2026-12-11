@@ -45,6 +45,7 @@ EP = os.path.dirname(HERE)                       # outputs/bolum-1
 VOICE_DIR = os.path.join(EP, "assets", "voice")
 os.makedirs(VOICE_DIR, exist_ok=True)
 SR = 44100
+STABILITY = 0.30  # AGENTS: dengeli stability (tum replikler, onbellek anahtarina dahil)
 
 
 def find_key():
@@ -118,28 +119,28 @@ def pick_voices(key):
 # Her cümle tam ve dil bilgisi bakımından eksiksizdir (AGENTS 4.2).
 LINES = [
     ("dis_ses", 0,
-     "Gece 03:14'tü. Kapınız çalındı. Kapıda bir kutu vardı. Üzerinde sadece sizin adınız yazıyordu.",
-     "[whispers] Gece üçü on dört geçiyordu. Kapınız çalındı. Kapıda bir kutu vardı. Üzerinde... sadece sizin ADINIZ yazıyordu.",
+     "Kutuyu açtınız. Ve bu büyük bir hataydı. Kutunun içinden telefonunuz çaldı. Ekranda kendi numaranız vardı.",
+     "[whispers] Kutuyu açtınız. Ve bu BÜYÜK bir hataydı. Kutunun içinden telefonunuz çaldı. Ekranda... kendi numaranız vardı.",
      0.25, 1.15),
     ("mert", 1,
-     "Bu... bu benim adım. Ama ben bu gece kimseye adres vermedim. Kapı kamerasına baktım. Koridor bomboştu.",
-     "[gasps] Bu benim adım. Ama ben bu gece kimseye ADRES vermedim. Kapı kamerasına baktım. Koridor... bomboştu.",
+     "Telefonu açtım. Diğer uçta ben vardım. On yıl sonraki ben. Bana dedi ki: Kapıyı kilitlemeyi unutma.",
+     "[gasps] Telefonu açtım. Diğer uçta... BEN vardım. On yıl sonraki ben. Bana dedi ki: Kapıyı kilitlemeyi UNUTMA.",
      0.25, 1.18),
     ("mert", 2,
-     "Kutunun üstünde bir not vardı. Kendi el yazımla yazılmıştı: Işıkları açma. Seni izliyorlar.",
-     "Kutunun üstünde bir not vardı. Kendi el yazımla yazılmıştı: IŞIKLARI AÇMA. Seni izliyorlar.",
+     "Notun arkasını çevirdim. Arkada yeni bir satır vardı, kendi el yazımla: Arkana bakma.",
+     "Notun arkasını çevirdim. Arkada yeni bir satır vardı, kendi el yazımla: ARKANA BAKMA.",
      0.25, 1.18),
     ("mert", 3,
-     "Dur. Kutunun içinden düzenli bir tıkırtı geliyor. Sanki içeride bir şey nefes alıyor.",
-     "[gasps] Dur. Kutunun içinden düzenli bir TIKIRTI geliyor. Sanki içeride... bir şey nefes alıyor.",
+     "Dur. Kapıyı kilitledim ama kapının altından bir gölge geçti. O gölge insan silueti değildi.",
+     "[gasps] Dur. Kapıyı kilitledim ama kapının altından bir GÖLGE geçti. O gölge... insan silueti değildi.",
      0.25, 1.20),
     ("bilinmeyen", 4,
-     "O kutuyu sen gönderdin. On yıl sonra. Açarsan geçmişi değiştirirsin. Açmazsan izleyenler kapıyı bulacak.",
-     "[whispers] O kutuyu SEN gönderdin. On yıl sonra. Açarsan geçmişi DEĞİŞTİRİRSİN. Açmazsan izleyenler kapıyı bulacak.",
+     "Arkana bakma. Baktığın an onu görürsün. Görürsen yerini alır. Gözünü kapat ve bekle.",
+     "[whispers] Arkana BAKMA. Baktığın an ONU görürsün. Görürsen yerini alır. Gözünü kapat ve bekle.",
      0.25, 1.10),
     ("dis_ses", 5,
-     "Kutu titriyor! Açıyor musunuz, yoksa ışıkları yakıp kapıyı mı kilitliyorsunuz? Yorumlara yaz!",
-     "Kutu TİTRİYOR! Açıyor musunuz... yoksa ışıkları yakıp kapıyı mı KİLİTLİYORSUNUZ? Yorumlara yaz!",
+     "Kapı kolu dönüyor! Arkana bakıyor musunuz, yoksa gözünüzü kapatıp bekliyor musunuz? Yorumlara yaz!",
+     "Kapı kolu DÖNÜYOR! Arkana bakıyor musunuz... yoksa gözünüzü kapatıp BEKLİYOR musunuz? Yorumlara yaz!",
      0.25, 1.15),
 ]
 
@@ -168,7 +169,7 @@ def tts_once(key, vid, tts_text, stab, speed, sp):
     for model in order:
         clean = tts_text if model == "eleven_v3" else re.sub(r"\[[^\]]+\]", "", tts_text).strip()
         # AGENTS 4.14: stability 0.25, style 0.75 (duygulu ama takilmasiz net tonlama)
-        stab_v = 0.25
+        stab_v = STABILITY
         style_v = 0.75
         body = {
             "text": clean,
@@ -196,7 +197,7 @@ def gen_lines(key, voices):
     for sp, shot, display, tts_text, stab, speed in LINES:
         counters[sp] = counters.get(sp, 0) + 1
         # cache key includes voice_id + settings + text so voice/style updates regenerate cleanly
-        sig = f"{voices[sp]['id']}|{stab}|{speed}|{tts_text}"
+        sig = f"{voices[sp]['id']}|{STABILITY}|{speed}|{tts_text}"
         _h = hashlib.sha256(sig.encode("utf-8")).hexdigest()[:8]
         fname = f"{sp}-{counters[sp]:02d}-{_h}.mp3"
         path = os.path.join(VOICE_DIR, fname)
@@ -388,7 +389,7 @@ def main():
         items.append({"i": pos, "speaker": sp, "shot": shot, "text": text,
                       "wav": wav_name, "start": round(total_cursor, 3),
                       "dur": round(dur, 3), "pre": 0.45})
-        total_cursor += dur + (GAPS[pos] if pos < len(GAPS) else 0.25)
+        total_cursor += dur + (GAPS[pos] if pos < len(GAPS) else 0.45)
 
     # Final secim ekrani icin ekstra dusunme payi (toplam hedef 25-30 sn)
     total = round(max(25.5, total_cursor + 0.25), 3)

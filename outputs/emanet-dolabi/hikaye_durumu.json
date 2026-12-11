@@ -19,7 +19,7 @@
     "A": "Bölüm 2-A: Mert dolabı açar. İçinde kendi ceketi ve çalan telefonu vardır... Arayan, gelecekteki kendisidir.",
     "B": "Bölüm 2-B: Mert görevliyi dinler, dolabı kapatır. Telsizden görevlinin sesi... titremeye başlar."
   },
-  "son_islem": "emanet_dolabi_baslangic",
+  "son_islem": "karakter_profili_uretildi",
   "published_media_ids": [],
   "published_premieres": [],
   "series_status": {
@@ -44,5 +44,38 @@
       "id": "DpEiQMnL9WxMsymCsjPY",
       "model": "eleven_v3"
     }
+  },
+  "son_guncelleme": "2026-12-11T21:23:59",
+  "karakter_profili": {
+    "ana_karakter": {
+      "isim": "Zeynep",
+      "yas_grubu": "genc",
+      "cinsiyet": "kadin",
+      "sac_stili": "kisa daginik",
+      "sac_rengi": "#34261E",
+      "sakal_biyik": "yok",
+      "kiyafet_tipi": "reflektorlu gorevli yelekli uniforma",
+      "kiyafet_rengi": "#26344A",
+      "aksesuar": "sapka ve telsiz"
+    },
+    "ikinci_karakter": {
+      "isim": "Amir",
+      "rol": "ust amir / gizemli yetkili",
+      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+    },
+    "mekan_paleti": {
+      "mekan_adi": "Istasyon emanet dolabi salonu",
+      "ana_arka_plan_rengi": "#14202E",
+      "tek_isik_kaynagi_rengi": "#9FC8E8",
+      "atmosfer_efekti": "ekran_pariltisi"
+    }
+  },
+  "sahne_paleti": {
+    "mekan_adi": "Istasyon emanet dolabi salonu",
+    "ana_arka_plan_rengi": "#14202E",
+    "tek_isik_kaynagi_rengi": "#9FC8E8",
+    "atmosfer_efekti": "ekran_pariltisi",
+    "rig_profil_anahtari": "gorevli",
+    "uretim": "yedek-deterministik"
   }
 }
