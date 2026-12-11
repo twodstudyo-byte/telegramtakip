@@ -1,11 +1,12 @@
-# Render.com - Telegram AI Ajani (7/24 background worker)
-# Start command: python outputs/bolum-1/telegram_ajan.py
+# Render.com - TwodStudyo VM (Web Service: Flask ana thread + telegram_ajan arka plan thread'i)
+# Build: pip install -r requirements.txt   Start: python render_web.py
 services:
-  - type: worker
-    name: telegram-ajan
+  - type: web
+    name: twodstudyo-vm
     runtime: python
-    buildCommand: pip install -r outputs/bolum-1/requirements.txt
-    startCommand: python outputs/bolum-1/telegram_ajan.py
+    buildCommand: pip install -r requirements.txt
+    startCommand: python render_web.py
+    healthCheckPath: /
     envVars:
       - key: ELEVENLABS_API_KEY
         sync: false
