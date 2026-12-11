@@ -282,29 +282,30 @@ TOOL_EXEC = {
 }
 
 TOOL_SCHEMAS = [
-    {"type": "function", "function": {"name": "dosya_oku",
-     "description": "Proje klasorunde dosya veya klasor icerigini okur.",
+    {"type": "function", "function": {"name": "dosya_oku", "description": "Dosya/klasor oku.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
-    {"type": "function", "function": {"name": "dosya_yaz",
-     "description": "Proje klasorune dosya yazar/degistirir.",
+    {"type": "function", "function": {"name": "dosya_yaz", "description": "Dosya yaz.",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
                     "required": ["path", "content"]}}},
-    {"type": "function", "function": {"name": "komut_calistir",
-     "description": "Terminal komutu calistirir (or. python scriptleri, ffmpeg). Uzun suren isler icin uygun.",
+    {"type": "function", "function": {"name": "komut_calistir", "description": "Terminal komutu calistir.",
      "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}},
-    {"type": "function", "function": {"name": "git_push",
-     "description": "Degisiklikleri commit edip GitHub'a pushlar.",
+    {"type": "function", "function": {"name": "git_push", "description": "Commit+push yap.",
      "parameters": {"type": "object", "properties": {"message": {"type": "string"}}, "required": []}}},
 ]
 
 SYSTEM_PROMPT = (
-    "Sen 2D Studyo'nun tam yetkili Telegram ajanisin. Proje: C:\\Users\\Ayas\\Documents\\Varsayilan Proje\n"
-    "Kurallar: AGENTS.md gecerli (bolumler 45-55sn, ses %12 miks, anti-takilma, finalde harfsiz dogrudan soru, "
-    "hikayeler tamamen ozgun - baska sayfalarin konularini kopyalama, sadece teknik). "
-    "Yorum yanitlari yapimci/sayfa sesiyle yazilir, karakter sesiyle ASLA. "
-    "Ihtiyac duyarsan dosya_oku/dosya_yaz/komut_calistir/git_push araclarini kullan. "
-    "Komutlar proje kokunde calisir. Kullanicinin Turkce istediklerini yap, sonunda kisa ozet ver."
+    "Sen 2D Studyo Telegram ajani (yapimci sesi). Proje kokunden calis; AGENTS.md gecerli "
+    "(45-55sn bolum, %12 miks, anti-takilma, harfsiz final sorusu, ozgun hikaye). "
+    "Yorumlar yapimci sesiyle. Gereken araci kullan, sonunda kisa ozet ver."
 )
+
+
+def _prompt_token_estimate():
+    return (len(SYSTEM_PROMPT) + len(json.dumps(TOOL_SCHEMAS, ensure_ascii=False))) // 4
+
+
+if _prompt_token_estimate() > 800:  # guvenlik: sistem metnini kisalt
+    SYSTEM_PROMPT = SYSTEM_PROMPT[:2400]
 
 
 def llm_turn_groq(cfg, user_text):
@@ -496,8 +497,10 @@ def llm_turn(cfg, user_text):
         except Exception as e:
             errs.append(f"OpenRouter: {e}")
             print(f"OpenRouter basarisiz ({e})", flush=True)
+    _note = errs[-1][:220] if errs else "bilinmeyen hata"
+    print(f"Tum saglayicilar basarisiz. Son hata: {_note}", flush=True)
     return ("Su an tum yapay zeka saglayicilari mesgul (Groq/Gemini/OpenRouter). "
-            "Bir dakika sonra tekrar yazar misin?")
+            f"Son hata: {_note}. Bir dakika sonra tekrar yazar misin?")
 
 
 # ---------------- yorum hatti ----------------
