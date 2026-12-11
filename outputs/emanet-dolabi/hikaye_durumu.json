@@ -45,37 +45,37 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:23:59",
+  "son_guncelleme": "2026-12-11T21:33:17",
   "karakter_profili": {
     "ana_karakter": {
-      "isim": "Zeynep",
-      "yas_grubu": "genc",
-      "cinsiyet": "kadin",
-      "sac_stili": "kisa daginik",
-      "sac_rengi": "#34261E",
-      "sakal_biyik": "yok",
-      "kiyafet_tipi": "reflektorlu gorevli yelekli uniforma",
-      "kiyafet_rengi": "#26344A",
-      "aksesuar": "sapka ve telsiz"
+      "isim": "Ayhan",
+      "yas_grubu": "yasli",
+      "cinsiyet": "erkek",
+      "sac_stili": "kısa",
+      "sac_rengi": "#4B3621",
+      "sakal_biyik": "tam sakal",
+      "kiyafet_tipi": "casual",
+      "kiyafet_rengi": "#1A1A1A",
+      "aksesuar": "kırmızı saat"
     },
     "ikinci_karakter": {
-      "isim": "Amir",
-      "rol": "ust amir / gizemli yetkili",
-      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+      "isim": "Leila",
+      "rol": "görevli",
+      "gorunum_ozeti": "kısa saçlı, gülümseyen, gözlükli"
     },
     "mekan_paleti": {
-      "mekan_adi": "Istasyon emanet dolabi salonu",
-      "ana_arka_plan_rengi": "#14202E",
-      "tek_isik_kaynagi_rengi": "#9FC8E8",
-      "atmosfer_efekti": "ekran_pariltisi"
+      "mekan_adi": "Eski Bina Dış Mekanı",
+      "ana_arka_plan_rengi": "#2E2E2E",
+      "tek_isik_kaynagi_rengi": "#FFD700",
+      "atmosfer_efekti": "sis"
     }
   },
   "sahne_paleti": {
-    "mekan_adi": "Istasyon emanet dolabi salonu",
-    "ana_arka_plan_rengi": "#14202E",
-    "tek_isik_kaynagi_rengi": "#9FC8E8",
-    "atmosfer_efekti": "ekran_pariltisi",
+    "mekan_adi": "Eski Bina Dış Mekanı",
+    "ana_arka_plan_rengi": "#2E2E2E",
+    "tek_isik_kaynagi_rengi": "#FFD700",
+    "atmosfer_efekti": "sis",
     "rig_profil_anahtari": "gorevli",
-    "uretim": "yedek-deterministik"
+    "uretim": "llm-groq:openai/gpt-oss-20b"
   }
 }

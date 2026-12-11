@@ -743,8 +743,8 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
             env = ig.load_env()
             key = env.get("GROQ_API_KEY")
             if key:
-                _pmodel = list(dict.fromkeys([(env.get("GROQ_MODEL") or "llama-3.3-70b-versatile")]
-                                              + _groq_modelleri(key)))[0]
+                _modeller = list(dict.fromkeys([(env.get("GROQ_MODEL") or "llama-3.3-70b-versatile")]
+                                                + _groq_modelleri(key)))[:3]
                 prompt = (
                     "Dikey gerilim Reels dizisi icin yeni dizi karakter/sahne profili uret. Dizi: "
                     f"{seri_adi or state.get('seri')}. Mevcut baglam: {json.dumps({k: state.get(k) for k in ('seri', 'bolum_adi', 'secenekler')}, ensure_ascii=False)}. "
@@ -756,26 +756,31 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
                     "\"tek_isik_kaynagi_rengi\":\"#RRGGBB\",\"atmosfer_efekti\":\"yagmur|sis|ekran_pariltisi|fener\"},"
                     f"\"rig_profil_anahtari\":\"{available} listesinden biri\"}} "
                     "Ana karakter adi 'Mert' OLMASIN; yasli ise sac/sakal tutarli olsun; renkler #RRGGBB hex olsun.")
-                body = {"model": _pmodel,
-                        "messages": [{"role": "system", "content": "Sadece gecerli JSON dondur."},
-                                     {"role": "user", "content": prompt}],
-                        "temperature": 0.7, "max_tokens": 1200,
-                        "response_format": {"type": "json_object"}}
-                req = _ur.Request("https://api.groq.com/openai/v1/chat/completions",
-                                  data=json.dumps(body).encode("utf-8"),
-                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"},
-                                  method="POST")
-                with _ur.urlopen(req, timeout=120) as r:
-                    data = json.loads(r.read())
-                content = data["choices"][0]["message"]["content"]
-                s, e = content.find("{"), content.rfind("}")
-                aday = json.loads(content[s:e + 1]) if s >= 0 else {}
-                if _profil_gecerli(aday, available):
-                    aday["uretim"] = "llm-groq"
-                    prof = aday
-                else:
-                    print("Profil: LLM ciktisi dogrulanamadi, deterministik yedege dusuluyor.")
+                for _pmodel in _modeller:
+                    try:
+                        body = {"model": _pmodel,
+                                "messages": [{"role": "system", "content": "Sadece gecerli JSON dondur."},
+                                             {"role": "user", "content": prompt}],
+                                "temperature": 0.7, "max_tokens": 1200,
+                                "response_format": {"type": "json_object"}}
+                        req = _ur.Request("https://api.groq.com/openai/v1/chat/completions",
+                                          data=json.dumps(body).encode("utf-8"),
+                                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                                   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"},
+                                          method="POST")
+                        with _ur.urlopen(req, timeout=120) as r:
+                            data = json.loads(r.read())
+                        content = data["choices"][0]["message"]["content"]
+                        s, e = content.find("{"), content.rfind("}")
+                        aday = json.loads(content[s:e + 1]) if s >= 0 else {}
+                        if _profil_gecerli(aday, available):
+                            aday["uretim"] = f"llm-groq:{_pmodel}"
+                            prof = aday
+                            break
+                        print(f"Profil: {_pmodel} ciktisi dogrulanamadi, sonraki model deneniyor...")
+                    except Exception as e:
+                        print(f"Profil: LLM {_pmodel} basarisiz ({e}); sonraki model deneniyor...")
+                        continue
         except Exception as e:
             print(f"Profil: LLM basarisiz ({e}); deterministik yedek kullaniliyor.")
     if not prof:

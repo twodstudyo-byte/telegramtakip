@@ -56,37 +56,37 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:23:58",
+  "son_guncelleme": "2026-12-11T21:33:15",
   "karakter_profili": {
     "ana_karakter": {
-      "isim": "Murat",
+      "isim": "Can",
       "yas_grubu": "yasli",
       "cinsiyet": "erkek",
-      "sac_stili": "kisa kir daginik",
-      "sac_rengi": "#A8A8AA",
-      "sakal_biyik": "beyaz kir sakal ve biyik",
-      "kiyafet_tipi": "kalin denizci montu",
-      "kiyafet_rengi": "#C6A63E",
-      "aksesuar": "yipranmis denizci sapkasi"
+      "sac_stili": "kısa",
+      "sac_rengi": "#A0A0A0",
+      "sakal_biyik": "tutarli",
+      "kiyafet_tipi": "denizli",
+      "kiyafet_rengi": "#1E90FF",
+      "aksesuar": "fener"
     },
     "ikinci_karakter": {
-      "isim": "Kaan",
-      "rol": "telsizdeki supheli yardimci",
-      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+      "isim": "Ayşe",
+      "rol": "deniz bekçisi",
+      "gorunum_ozeti": "kısa saçlı, gülümseyen"
     },
     "mekan_paleti": {
-      "mekan_adi": "Deniz feneri kulesi ve isik odasi",
-      "ana_arka_plan_rengi": "#14202E",
-      "tek_isik_kaynagi_rengi": "#FFD9A0",
+      "mekan_adi": "Deniz Feneri",
+      "ana_arka_plan_rengi": "#001F3F",
+      "tek_isik_kaynagi_rengi": "#FFD700",
       "atmosfer_efekti": "fener"
     }
   },
   "sahne_paleti": {
-    "mekan_adi": "Deniz feneri kulesi ve isik odasi",
-    "ana_arka_plan_rengi": "#14202E",
-    "tek_isik_kaynagi_rengi": "#FFD9A0",
+    "mekan_adi": "Deniz Feneri",
+    "ana_arka_plan_rengi": "#001F3F",
+    "tek_isik_kaynagi_rengi": "#FFD700",
     "atmosfer_efekti": "fener",
     "rig_profil_anahtari": "fenerci",
-    "uretim": "yedek-deterministik"
+    "uretim": "llm-groq:openai/gpt-oss-20b"
   }
 }

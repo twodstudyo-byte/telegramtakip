@@ -103,37 +103,37 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:23:56",
+  "son_guncelleme": "2026-12-11T21:33:04",
   "karakter_profili": {
     "ana_karakter": {
-      "isim": "Kerem",
-      "yas_grubu": "orta",
+      "isim": "Levent",
+      "yas_grubu": "yasli",
       "cinsiyet": "erkek",
-      "sac_stili": "kisa daginik",
-      "sac_rengi": "#34261E",
-      "sakal_biyik": "yok",
-      "kiyafet_tipi": "pijama takimi",
-      "kiyafet_rengi": "#60646C",
-      "aksesuar": "gozluk"
+      "sac_stili": "kısa dalgalı",
+      "sac_rengi": "#2C3E50",
+      "sakal_biyik": "kısa sakal",
+      "kiyafet_tipi": "kaban",
+      "kiyafet_rengi": "#7F8C8D",
+      "aksesuar": "el feneri"
     },
     "ikinci_karakter": {
-      "isim": "Amir",
-      "rol": "ust amir / gizemli yetkili",
-      "gorunum_ozeti": "sade koyu kiyafet, yorgun yuz"
+      "isim": "Ayşe",
+      "rol": "komşu",
+      "gorunum_ozeti": "koyu gözlü, uzun saçlı"
     },
     "mekan_paleti": {
-      "mekan_adi": "Gece koridoru ve masa sirasi",
-      "ana_arka_plan_rengi": "#14202E",
-      "tek_isik_kaynagi_rengi": "#9FC8E8",
-      "atmosfer_efekti": "yagmur"
+      "mekan_adi": "Eski apartman koridoru",
+      "ana_arka_plan_rengi": "#1A1A1A",
+      "tek_isik_kaynagi_rengi": "#FFD700",
+      "atmosfer_efekti": "sis"
     }
   },
   "sahne_paleti": {
-    "mekan_adi": "Gece koridoru ve masa sirasi",
-    "ana_arka_plan_rengi": "#14202E",
-    "tek_isik_kaynagi_rengi": "#9FC8E8",
-    "atmosfer_efekti": "yagmur",
-    "rig_profil_anahtari": "pijama",
-    "uretim": "yedek-deterministik"
+    "mekan_adi": "Eski apartman koridoru",
+    "ana_arka_plan_rengi": "#1A1A1A",
+    "tek_isik_kaynagi_rengi": "#FFD700",
+    "atmosfer_efekti": "sis",
+    "rig_profil_anahtari": "fenerci",
+    "uretim": "llm-groq:openai/gpt-oss-120b"
   }
 }
