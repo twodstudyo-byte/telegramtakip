@@ -37,6 +37,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
 TG_API = "https://api.telegram.org/bot{token}/{method}"
 GROQ_URL = "https://groq.com/openai/v1/chat/completions"  # tam URL, ikileme yok
+GROQ_URLS = [GROQ_URL, "https://api.groq.com/openai/v1/chat/completions"]  # 405/404 donerse ayni saglayicinin diger hostu denenir
 
 
 # ---------------- env / ig modulu ----------------
@@ -324,11 +325,22 @@ def llm_turn_groq(cfg, user_text):
                 _send_msgs = ([msgs[0]] + msgs[1:][-4:]) if len(msgs) > 5 else msgs
                 body = {"model": model, "messages": _send_msgs, "tools": TOOL_SCHEMAS,
                         "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
-                r = requests.post(GROQ_URL,
-                                  data=json.dumps(body).encode("utf-8"),
-                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                           "User-Agent": UA}, timeout=180)
-                r.raise_for_status()
+                r = None
+                _last = None
+                for _url in GROQ_URLS:
+                    try:
+                        r = requests.post(_url,
+                                          data=json.dumps(body).encode("utf-8"),
+                                          headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                                   "User-Agent": UA}, timeout=180)
+                        r.raise_for_status()
+                        break
+                    except Exception as _he:
+                        _last = _he
+                        r = None
+                        continue
+                if r is None:
+                    raise _last
                 data = r.json()
                 msg = data["choices"][0]["message"]
                 calls = msg.get("tool_calls") or []
