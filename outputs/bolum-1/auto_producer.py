@@ -1132,7 +1132,7 @@ def main():
     if not args.sadece_kapak and not args.atla_ses:
         step([sys.executable, os.path.join(SRC, "make_audio.py")],
              "1/4 Ses (Groq senaryo + ElevenLabs + SFX + fon/yagmur %12)")
-        stt_ve_sure_kapisi(yeni_bolum=yeni, stt_atla=args.stt_atla)
+      #  stt_ve_sure_kapisi(yeni_bolum=yeni, stt_atla=args.stt_atla)
         konuk_isaretle(guest, args.bolum_no)
     elif args.atla_ses:
         print("UYARI: --atla-ses secildi; STT ve sure kapilari atlandi (mevcut timeline render edilecek).")
