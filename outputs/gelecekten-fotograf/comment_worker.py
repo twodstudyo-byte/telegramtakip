@@ -93,6 +93,10 @@ def _kalicilastir_git():
     if not git or not os.path.isdir(os.path.join(REPO_ROOT, ".git")):
         return False
     try:
+        # GH runner'larda git kimligi tanimli olmayabilir; yoksa bot kimligini ata (commit dusmesin)
+        for _k, _v in (("user.email", "bot@twodstudyo.local"), ("user.name", "2D Studyo Bot")):
+            if _git_calistir(git, "config", "--get", _k).returncode != 0:
+                _git_calistir(git, "config", _k, _v)
         paths = [os.path.relpath(STORE_PATH, REPO_ROOT).replace("\\", "/"),
                  os.path.relpath(STATE_PATH, REPO_ROOT).replace("\\", "/")]
         _git_calistir(git, "add", "--", *paths)
@@ -187,6 +191,58 @@ PROFANITY = {
 
 def _tr_lower(s):
     return s.replace("I", "ı").replace("İ", "i").lower()
+
+
+_OWN_CACHE = {}
+
+
+def _own_identity(cfg):
+    """(kendi_kullanici_adim, kendi_ig_id) — cfg'den yoksa Graph ile bir kez cozup onbellekler."""
+    if "v" in _OWN_CACHE:
+        return _OWN_CACHE["v"]
+    username = str(cfg.get("username") or cfg.get("ig_username") or "").lstrip("@").strip()
+    uid = str(cfg.get("ig_user_id") or cfg.get("page_id") or "").strip()
+    if not username and uid:
+        try:
+            node = ig.graph_get(cfg, uid, {"fields": "id,username"})
+            username = str(node.get("username") or "").lstrip("@").strip()
+            uid = str(node.get("id") or uid)
+        except Exception:
+            pass
+    _OWN_CACHE["v"] = (username, uid)
+    return _OWN_CACHE["v"]
+
+
+_CID_MEDIA = {}
+_MEDIA_OWN_CACHE = {}
+_FETCH_ALREADY = set()
+
+
+def _kendi_yaniti_var_mi(cfg, cid):
+    """Yorumun alt yanitlarinda kendi hesabimizdan yanit var mi? (medya taramasiyla)
+
+    Not: IG Graph'ta /{comment-id}/replies edge'i yok (HTTP 400); dogru yol medyanin
+    yorumlari replies{id,username,text} genisletmesiyle cekmektir (fetch sirasinda da ayni
+    genisletme kullanilir ve onbelleklenir).
+    True: var (tekrar ATMA) / False: yok / None: kontrol edilemedi (bu tur atla, isaretleme)
+    """
+    own_user, _own_id = _own_identity(cfg)
+    if not own_user:
+        return None
+    media_id = _CID_MEDIA.get(str(cid))
+    if not media_id:
+        return None
+    if media_id not in _MEDIA_OWN_CACHE:
+        try:
+            dicts = ig.fetch_media_comments(cfg, media_id)
+        except Exception as e:
+            print(f"UYARI: replies kontrolu (medya tarama) basarisiz (media={media_id}): {e}; bu tur yanit atlanacak.")
+            return None
+        _MEDIA_OWN_CACHE[media_id] = {
+            str(d.get("id")): any(str(r.get("user") or r.get("username") or "").lstrip("@") == own_user
+                                  for r in (d.get("replies") or []))
+            for d in dicts if d.get("id")}
+    return _MEDIA_OWN_CACHE[media_id].get(str(cid), False)
 
 
 def _tokens(text):
@@ -310,7 +366,32 @@ def fetch_pairs(args):
             if not latest:
                 raise SystemExit("HATA: Medya bulunamadi (hesapta gonderi yok).")
             print(f"Canli: {len(dicts)} yorum cekildi (medya {latest.get('id')})")
-        return [(d["user"], d["text"], d["id"]) for d in dicts]
+        # Kendi yorumlarimiz + alt yorumlar (parent_id) asla islenmez; ID'ler string normalize edilir.
+        # Alt yanitlarinda zaten kendi yanitimizi tasiyan yorumlar da isleme alinmaz ve
+        # '_FETCH_ALREADY' uzerinden kalici depoya "zaten yanitlandi" olarak isaretlenir.
+        own_user, _own_id = _own_identity(cfg)
+        _CID_MEDIA.clear()
+        _FETCH_ALREADY.clear()
+        kept = []
+        for d in dicts:
+            _cid = str(d["id"]) if d.get("id") else None
+            if _cid and d.get("media_id"):
+                _CID_MEDIA[_cid] = d["media_id"]
+            if d.get("parent_id"):
+                continue
+            if own_user and str(d.get("user") or "").lstrip("@") == own_user:
+                if _cid:
+                    _FETCH_ALREADY.add(_cid)
+                continue
+            if own_user and any(str(r.get("user") or r.get("username") or "").lstrip("@") == own_user
+                                for r in (d.get("replies") or [])):
+                if _cid:
+                    _FETCH_ALREADY.add(_cid)
+                continue
+            kept.append(d)
+        if _FETCH_ALREADY:
+            print(f"Zaten yanitlanmis (IG tarafinda kendi yanitimiz var): {len(_FETCH_ALREADY)} yorum isleme alinmadi.")
+        return [(d["user"], d["text"], str(d["id"]) if d.get("id") else None) for d in kept]
     parsed = [ig.parse_line(r) for r in ig.read_comments(args.yorumlar) if ig.parse_line(r)]
     return [(u, t, None) for (u, t) in parsed]
 
@@ -439,6 +520,19 @@ def main():
                     msg = replies[idx].split(" -> ", 1)[1].strip()
                 else:
                     continue
+                # Cift yanit korumasi: gondermeden hemen once IG tarafinda replies kontrolu.
+                # Kendi yanitimiz zaten varsa tekrar atma; kontrol edilemezse bu tur atla (isaretleme).
+                _var = _kendi_yaniti_var_mi(cfg, str(cid))
+                if _var is True:
+                    yanitlanan_ids.append(str(cid))
+                    lf.write(f"ATLANDI (zaten yanit var) @{user} (cid={cid})\n")
+                    print(f"ATLANDI (zaten yanitlandi) @{user}")
+                    continue
+                if _var is None:
+                    failed_ids.append(str(cid))
+                    lf.write(f"ATLANDI (replies kontrol edilemedi) @{user} (cid={cid})\n")
+                    print(f"ATLANDI (replies kontrolu belirsiz) @{user}; sonraki turda tekrar denenecek")
+                    continue
                 try:
                     r = ig.comment_reply(cfg, cid, msg)
                     sent += 1
@@ -459,7 +553,8 @@ def main():
     if args.yanitla and args.canli:
         _failed = set(failed_ids)
         _islenecek = [cid for (_u, _t, cid) in pairs if cid and cid not in _failed]
-        yeni_sayi = _islenen_isaretle(_islenecek, yanitlanan_ids)
+        _islenecek += [c for c in _FETCH_ALREADY if c not in _failed]
+        yeni_sayi = _islenen_isaretle(_islenecek, yanitlanan_ids + list(_FETCH_ALREADY))
         print(f"Kalici kayit: {len(_islenecek)} ID islendi, {len(yanitlanan_ids)} yanitlandi "
               f"(yeni kayit: {yeni_sayi}) -> {STORE_PATH}")
         _kalicilastir(yeni_sayi)

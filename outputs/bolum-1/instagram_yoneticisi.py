@@ -376,7 +376,7 @@ def live_fetch(cfg):
     if not items:
         return me, None, []
     latest = items[0]
-    comments, url_path, params = [], f"{latest['id']}/comments", {"fields": "id,text,username,timestamp", "limit": 100}
+    comments, url_path, params = [], f"{latest['id']}/comments", {"fields": "id,text,username,timestamp,replies{id,username,text}", "limit": 100}
     for _ in range(3):
         page = graph_get(cfg, url_path, params)
         for c in page.get("data") or []:
@@ -397,7 +397,7 @@ def live_fetch(cfg):
 
 def fetch_media_comments(cfg, media_id):
     """Belirli bir medyanin yorumlarini id'leriyle dondurur."""
-    out, path, params = [], f"{media_id}/comments", {"fields": "id,text,username,timestamp", "limit": 100}
+    out, path, params = [], f"{media_id}/comments", {"fields": "id,text,username,timestamp,replies{id,username,text}", "limit": 100}
     for _ in range(5):
         if path.startswith("http"):
             req = urllib.request.Request(path, headers={"Authorization": f"Bearer {cfg['access_token']}"})
@@ -407,7 +407,9 @@ def fetch_media_comments(cfg, media_id):
             page = graph_get(cfg, path, params)
         for c in page.get("data") or []:
             out.append({"id": c.get("id"), "user": (c.get("username") or "konuk").lstrip("@"),
-                        "text": (c.get("text") or "").replace("\n", " "), "media_id": media_id})
+                        "text": (c.get("text") or "").replace("\n", " "), "media_id": media_id,
+                        "replies": [{"id": str(r.get("id") or ""), "user": (r.get("username") or "konuk").lstrip("@"),
+                                     "text": r.get("text") or ""} for r in ((c.get("replies") or {}).get("data") or [])]})
         nxt = (page.get("paging") or {}).get("next")
         if not nxt:
             break
@@ -434,7 +436,7 @@ def fetch_latest_comments(cfg):
     if not items:
         return None, []
     latest = items[0]
-    out, path, params = [], f"{latest['id']}/comments", {"fields": "id,text,username,timestamp", "limit": 100}
+    out, path, params = [], f"{latest['id']}/comments", {"fields": "id,text,username,timestamp,replies{id,username,text}", "limit": 100}
     for _ in range(5):
         if path.startswith("http"):
             req = urllib.request.Request(path, headers={"Authorization": f"Bearer {cfg['access_token']}"})
@@ -444,7 +446,9 @@ def fetch_latest_comments(cfg):
             page = graph_get(cfg, path, params)
         for c in page.get("data") or []:
             out.append({"id": c.get("id"), "user": (c.get("username") or "konuk").lstrip("@"),
-                        "text": (c.get("text") or "").replace("\n", " ")})
+                        "text": (c.get("text") or "").replace("\n", " "), "media_id": latest["id"],
+                        "replies": [{"id": str(r.get("id") or ""), "user": (r.get("username") or "konuk").lstrip("@"),
+                                     "text": r.get("text") or ""} for r in ((c.get("replies") or {}).get("data") or [])]})
         nxt = (page.get("paging") or {}).get("next")
         if not nxt:
             break
