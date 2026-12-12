@@ -43,16 +43,16 @@ jobs:
           python-version: "3.12"
       - name: Bagimliliklar
         run: pip install -r outputs/kayip-frekans/requirements.txt
-      - name: Yorumlari tara ve yanitla (hub + Aynadaki)
+      - name: Topluluk yorumlarini tara ve yanitla (Instagram + YouTube)
         run: |
-          python outputs/kayip-frekans/comment_worker.py --canli --yanitla
+          python outputs/kayip-frekans/topluluk_yoneticisi.py --canli
       - name: Durumu kaydet
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
           git rebase --abort 2>/dev/null || true
           git merge --abort 2>/dev/null || true
-          git add data/replied_comments.json data/onay_bekleyen.json outputs/kayip-frekans/hikaye_durumu.json || true
+          git add data/replied_comments.json data/cevaplanan_yorumlar.json data/onay_bekleyen.json data/yayin_gecmisi.json outputs/kayip-frekans/hikaye_durumu.json || true
           if git diff --cached --quiet; then
             echo "Kaydedilecek durum degisikligi yok."
           else
