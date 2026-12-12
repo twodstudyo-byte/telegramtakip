@@ -374,13 +374,27 @@ def _kare_cizgi(buyuk_img, t_rel, dur, hareket="zoom_in", t=0.0, kart=None, altb
     return kare
 
 
-def video_renderle_cizgi(sahneeler, segment_baslangiclar, segmentler, mix_wav, cikti_mp4):
-    """sahneeler: [(yol, baslangic, bitis, seg_idx)] -> 1920x1080 30fps MP4 (karaoke'li)."""
+def video_renderle_cizgi(sahneeler, segment_baslangiclar, segmentler, mix_wav, cikti_mp4, kart=None):
+    """Native vektorel renderer: her kare Pillow ile cizilir (harici gorsel API yok).
+
+    Sahne secimi segment zamanlarindan; dudak senkronu miks RMS zarfindan;
+    kirpma/ziplama/bulut/balon/nota hareketleri global zamana bagli.
+    """
     import subprocess
-    from PIL import Image
-    buyukler = [Image.open(yol).convert("RGB").resize((2132, 1200), Image.LANCZOS)
-                for yol, _a, _b, _bi in sahneeler]
+    import numpy as _np
+    from PIL import Image, ImageDraw
     toplam = sahneeler[-1][2] if sahneeler else 0
+    # Dudak senkronu zarfi: miks wav'dan kare basina RMS (30fps)
+    try:
+        _ses, _sr = bu._wav_oku(mix_wav)
+    except Exception:
+        _ses, _sr = _np.zeros(1, dtype=_np.float32), bu.SR
+    _hop = max(1, int(_sr / FPS))
+    _zarf = []
+    for _i in range(int(toplam * FPS) + 1):
+        _seg = _ses[_i * _hop:(_i + 1) * _hop]
+        _zarf.append(float(_np.sqrt((_seg ** 2).mean())) if len(_seg) else 0.0)
+    _tepe = max(_zarf) if _zarf else 1.0
     cmd = [bu._ffmpeg(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", "1920x1080", "-r", str(FPS), "-i", "-", "-i", mix_wav,
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
@@ -398,30 +412,50 @@ def video_renderle_cizgi(sahneeler, segment_baslangiclar, segmentler, mix_wav, c
         rel, dur = t - a, max(b - a, 0.01)
         seg = segmentler[bi] if bi < len(segmentler) else {}
         seg_bas = segment_baslangiclar[bi] if bi < len(segment_baslangiclar) else a
-        kart = altbant = sarki = None
         seg_rel = t - seg_bas
+        amp = (_zarf[f] / _tepe) if f < len(_zarf) and _tepe > 0 else 0.0
+        sarki_satiri = None
         if seg.get("tip") == "sarki":
             sozler = seg.get("sozler") or []
-            if sozler:
-                si = min(len(sozler) - 1, int(seg_rel / max(1.0, (segment_baslangiclar[bi + 1] - seg_bas if bi + 1 < len(segment_baslangiclar) else dur)) * len(sozler)))
-                sarki = [sozler[si]]
-        elif abs(a - seg_bas) < 0.05 and rel < 2.5:
-            kart = {"bolum": f"BÖLÜM {bi + 1}", "baslik": seg.get("baslik", "")}
-        elif abs(a - seg_bas) < 0.05 and 2.5 <= rel < 6.5:
-            altbant = {"baslik": seg.get("baslik", ""), "alt": "TWOD STUDYO · ÇOCUK MASALI"}
-        kare = _kare_cizgi(buyukler[idx], rel, dur, bu._kamera_turu(idx), t, kart, altbant, sarki)
+            seg_dur = (segment_baslangiclar[bi + 1] - seg_bas) if bi + 1 < len(segment_baslangiclar) else dur
+            if sozler and seg_dur > 0:
+                si = min(len(sozler) - 1, int(seg_rel / seg_dur * len(sozler)))
+                sarki_satiri = [sozler[si]]
+        kart_ = None
+        altbant = None
+        if seg.get("tip") != "sarki":
+            if abs(a - seg_bas) < 0.05 and rel < 2.5:
+                kart_ = {"bolum": f"BÖLÜM {bi + 1}", "baslik": seg.get("baslik", "")}
+            elif abs(a - seg_bas) < 0.05 and 2.5 <= rel < 6.5:
+                altbant = {"baslik": seg.get("baslik", ""), "alt": "TWOD STUDYO · ÇOCUK MASALI"}
+        kare = _sahne_karesi_ciz(idx, seg, rel, dur, t, amp, kart or {}, kirp_seed=idx, sarki_satiri=sarki_satiri)
+        # kart/altbant overlay (native kare uzerine)
+        if kart_ or altbant:
+            d = ImageDraw.Draw(kare, "RGBA")
+            if kart_:
+                d.rounded_rectangle([90, 110, 1350, 330], radius=28, fill=(255, 250, 225, 205),
+                                    outline=(255, 159, 67, 255), width=5)
+                d.text((140, 155), kart_["bolum"], fill=(232, 93, 4, 255), font=bu._font(36), anchor="la")
+                d.text((140, 210), str(kart_["baslik"])[:55], fill=(38, 70, 83, 255), font=bu._font(52), anchor="la")
+            if altbant:
+                y0 = 1080 - 104
+                d.rounded_rectangle([0, y0, 1920, 1080], radius=0, fill=(255, 248, 220, 185))
+                d.rectangle([0, y0, 14, 1080], fill=(255, 140, 66, 255))
+                d.text((42, y0 + 22), altbant["baslik"], fill=(38, 70, 83, 255), font=bu._font(36), anchor="la")
+                d.text((42, y0 + 66), altbant["alt"], fill=(120, 90, 40, 255), font=bu._font(26, False), anchor="la")
         if rel < 0.5 and idx > 0:
             pdur = max(sahneeler[idx - 1][2] - sahneeler[idx - 1][1], 0.01)
-            onceki = bu._kare_temel(buyukler[idx - 1], max(pdur - 0.01, 0), pdur, bu._kamera_turu(idx - 1))
+            pseg = segmentler[sahneeler[idx - 1][3]] if sahneeler[idx - 1][3] < len(segmentler) else {}
+            onceki = _sahne_karesi_ciz(idx - 1, pseg, max(pdur - 0.01, 0), pdur, t - rel - 0.01, amp, kart or {}, kirp_seed=idx - 1)
             u = bu._ease_in_out(rel / 0.5)
             tur = bu._gecis_turu(idx)
             if tur == "fadeblack":
                 siyah = Image.new("RGBA", kare.size, (0, 0, 0, 255))
                 kare = Image.blend(onceki, siyah, min(1.0, u * 2)) if u < 0.5 else Image.blend(siyah, kare, (u - 0.5) * 2)
             elif tur == "smoothleft":
-                def _kay(img, dx):
-                    yeni = Image.new("RGBA", img.size, (255, 248, 220, 255))
-                    yeni.paste(img, (int(dx), 0))
+                def _kay(img_, dx):
+                    yeni = Image.new("RGBA", img_.size, (255, 248, 220, 255))
+                    yeni.paste(img_, (int(dx), 0))
                     return yeni
                 kare = Image.blend(_kay(onceki, -u * 240), _kay(kare, (1 - u) * 240), u)
             else:
@@ -434,24 +468,275 @@ def video_renderle_cizgi(sahneeler, segment_baslangiclar, segmentler, mix_wav, c
     return cikti_mp4
 
 
-def kapak_cizgi_uret(baslik, kart, cikti, env):
-    """Renkli sevimli 16:9 kapak: karakterler + buyuk baslik."""
-    kilit = karakter_kilidi(kart)
-    prompt = (f"{kilit}Two cute happy animal friends waving at camera in a sunny rainbow meadow, "
-              "giant balloon and confetti, joyful celebration, ultra bright high contrast, "
-              "wide 16:9 composition, empty sky space at top for title, no text")
-    ham = cikti + ".ham.jpg"
-    bu.gorsel_uret(prompt, ham, env, seed=99, force=True)
+def kapak_cizgi_uret(baslik, kart, cikti, env=None):
+    """Native vektorel 1920x1080 kapak: karakterler + gokkusagi + kalin golgeli baslik."""
     from PIL import Image, ImageDraw
-    img = Image.open(ham).convert("RGB").resize((1280, 720), Image.LANCZOS)
+    img = Image.new("RGB", (1920, 1080), (135, 206, 250)).convert("RGBA")
+    _arkaplan_ciz(img, 7, 2.0, 1)
+    kisiler = (kart or {}).get("karakterler") or []
+    if len(kisiler) >= 1:
+        _karakter_ciz(img, 700, 1010, 1.35, kisiler[0], 1.0, 0.55, False, 14, faz=0.0)
+    if len(kisiler) >= 2:
+        _karakter_ciz(img, 1240, 1010, 1.22, kisiler[1], 1.0, 0.75, False, 16, faz=1.2)
     d = ImageDraw.Draw(img, "RGBA")
-    d.rounded_rectangle([40, 36, 1240, 150], radius=28, fill=(255, 248, 220, 215),
-                        outline=(255, 140, 66, 255), width=5)
-    d.text((640, 66), " ".join(bu._temiz_baslik(baslik).split()[:5]).upper(),
-           fill=(38, 70, 83, 255), font=bu._font(52), anchor="ma",
-           stroke_width=2, stroke_fill=(255, 248, 220, 255))
-    img.save(cikti, quality=92)
+    d.rounded_rectangle([60, 48, 1860, 210], radius=36, fill=(255, 248, 220, 225),
+                        outline=(255, 140, 66, 255), width=7)
+    d.text((960, 128), " ".join(str(baslik or "").split()[:6]).upper(),
+           fill=(38, 70, 83, 255), font=bu._font(72), anchor="mm",
+           stroke_width=3, stroke_fill=(255, 248, 220, 255))
+    os.makedirs(os.path.dirname(cikti), exist_ok=True)
+    img.convert("RGB").save(cikti, quality=92)
     return cikti
+
+
+# ---------------- native vektorel 2D animasyon motoru (Pillow, API'siz) ----------------
+def _renk_bul(metin, varsayilan):
+    t = str(metin or "").lower()
+    tablo = [
+        ("turuncu", (247, 147, 68)), ("turkuaz", (64, 196, 196)), ("sarı", (250, 205, 80)),
+        ("sari", (250, 205, 80)), ("yeşil", (96, 197, 107)), ("yesil", (96, 197, 107)),
+        ("kırmızı", (238, 84, 84)), ("kirmizi", (238, 84, 84)), ("pembe", (248, 168, 204)),
+        ("mor", (168, 130, 245)), ("mavi", (92, 164, 240)), ("beyaz", (250, 248, 243)),
+        ("kahve", (150, 98, 64)), ("bal", (222, 158, 74)), ("limon", (245, 220, 80)),
+        ("kehribar", (230, 150, 40)),
+    ]
+    for ad, rgb in tablo:
+        if ad in t:
+            return rgb
+    return varsayilan
+
+
+def _koyult(rgb, oran=0.62):
+    return tuple(int(c * oran) for c in rgb)
+
+
+def _arkaplan_ciz(img, idx, t, variant):
+    """Parlak masal arka plani: gokyuzu, donen gunes, suruklenen bulutlar, tepeler, balonlar."""
+    import random as _rnd
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img, "RGBA")
+    W, H = 1920, 1080
+    if variant == 4:  # yildizli gece (parlak, neşeli)
+        d.rectangle([0, 0, W, H], fill=(52, 68, 160))
+        rng = _rnd.Random(900 + idx)
+        for _ in range(80):
+            x, y = rng.randint(0, W - 1), rng.randint(0, 560)
+            parlak = 160 + int(90 * (0.5 + 0.5 * math.sin(t * 2 + x)))
+            d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(255, 244, 180, parlak))
+        # ay
+        d.ellipse([1560, 90, 1750, 280], fill=(255, 241, 170), outline=(240, 200, 90), width=6)
+        d.ellipse([1620, 130, 1680, 190], fill=(245, 220, 140))
+    else:
+        gokler = {0: (135, 206, 250), 1: (150, 215, 250), 2: (160, 225, 215), 3: (255, 205, 150)}
+        d.rectangle([0, 0, W, H], fill=gokler.get(variant, (135, 206, 250)))
+        # donen gunes
+        gx, gy = 1680, 170
+        for k in range(12):
+            a = t * 0.25 + k * (math.pi / 6)
+            x2, y2 = gx + int(135 * math.cos(a)), gy + int(135 * math.sin(a))
+            d.line([(gx + int(95 * math.cos(a)), gy + int(95 * math.sin(a))), (x2, y2)],
+                   fill=(255, 190, 60), width=13)
+        d.ellipse([gx - 82, gy - 82, gx + 82, gy + 82], fill=(255, 214, 64), outline=(240, 170, 30), width=6)
+        d.ellipse([gx - 30, gy - 18, gx - 12, gy - 2], fill=(90, 60, 20))
+        d.ellipse([gx + 14, gy - 18, gx + 32, gy - 2], fill=(90, 60, 20))
+        d.arc([gx - 34, gy - 6, gx + 34, gy + 38], start=15, end=165, fill=(90, 60, 20), width=7)
+    # suruklenen bulutlar
+    for ci in range(5):
+        hiz = 14 + ci * 5
+        cx = int(((ci * 430 + t * hiz) % (W + 420)) - 210)
+        cy = 90 + (ci * 53) % 240
+        beyaz = (255, 255, 255, 235) if variant != 4 else (205, 215, 255, 200)
+        for (dx, dy, rx, ry) in [(0, 0, 92, 42), (-70, 14, 58, 32), (72, 14, 62, 34)]:
+            d.ellipse([cx + dx - rx, cy + dy - ry, cx + dx + rx, cy + dy + ry], fill=beyaz)
+    # gokkusagi (bazi varyantlarda)
+    if variant in (1, 3):
+        cxr, cyr = 1620, 760
+        for ri, renk in enumerate([(255, 92, 92), (255, 166, 66), (255, 220, 80), (96, 197, 107), (92, 164, 240), (168, 130, 245)]):
+            r = 560 - ri * 34
+            d.arc([cxr - r, cyr - r, cxr + r, cyr + r], start=180, end=360, fill=renk + (235,), width=30)
+    # tepeler
+    d.ellipse([-220, 640, 1050, 1220], fill=(120, 205, 105), outline=(80, 165, 70), width=5)
+    d.ellipse([760, 700, 2180, 1280], fill=(96, 190, 92), outline=(70, 150, 62), width=5)
+    # agaclar
+    rng2 = _rnd.Random(400 + idx)
+    for _ in range(4):
+        tx = rng2.randint(80, 1840)
+        ty = rng2.randint(760, 900)
+        d.rectangle([tx - 13, ty, tx + 13, ty + 95], fill=(146, 96, 58), outline=(110, 70, 40), width=4)
+        for (dx, dy, rr) in [(0, -70, 78), (-55, -25, 52), (55, -25, 52)]:
+            d.ellipse([tx + dx - rr, ty + dy - rr, tx + dx + rr, ty + dy + rr],
+                      fill=(84, 180, 84), outline=(55, 130, 55), width=5)
+    # kuslar (kucuk "v" kanatlar, hafif hareket)
+    for bi in range(3):
+        bx = int((bi * 620 + t * 26) % (W + 160) - 80)
+        by = 150 + bi * 55 + int(10 * math.sin(t * 1.7 + bi))
+        d.arc([bx - 26, by - 12, bx, by + 14], start=200, end=340, fill=(60, 80, 110), width=5)
+        d.arc([bx, by - 12, bx + 26, by + 14], start=200, end=340, fill=(60, 80, 110), width=5)
+    # cicekler
+    rng3 = _rnd.Random(800 + idx)
+    for _ in range(36):
+        fx, fy = rng3.randint(20, 1900), rng3.randint(880, 1040)
+        renk = rng3.choice([(255, 110, 150), (255, 200, 80), (255, 255, 255), (200, 140, 255), (120, 210, 255)])
+        for k in range(5):
+            a = k * (math.pi / 2.5)
+            px_, py_ = fx + int(11 * math.cos(a)), fy + int(11 * math.sin(a))
+            d.ellipse([px_ - 8, py_ - 8, px_ + 8, py_ + 8], fill=renk)
+        d.ellipse([fx - 5, fy - 5, fx + 5, fy + 5], fill=(255, 170, 40))
+    # ucan balonlar
+    balon_renkleri = [(255, 92, 92), (92, 164, 240), (255, 200, 80), (168, 130, 245), (96, 197, 107)]
+    for bi in range(4):
+        hiz = 22 + bi * 6
+        bx = int((140 + bi * 450 + 60 * math.sin(t * 0.9 + bi * 1.7)) % (W + 200) - 100)
+        by = int(1080 - ((t * hiz + bi * 260) % 1250) + 120)
+        renk = balon_renkleri[(bi + idx) % len(balon_renkleri)]
+        d.ellipse([bx - 34, by - 44, bx + 34, by + 44], fill=renk, outline=_koyult(renk), width=5)
+        d.line([(bx, by + 44), (bx + int(8 * math.sin(t * 2 + bi)), by + 108)], fill=(110, 90, 80), width=3)
+    return img
+
+
+def _muzik_notasi(drw, x, y, olcek, renk):
+    drw.ellipse([x - 16 * olcek, y - 11 * olcek, x + 16 * olcek, y + 11 * olcek], fill=renk, outline=_koyult(renk, 0.5), width=max(2, int(3 * olcek)))
+    drw.rectangle([x + 13 * olcek, y - 52 * olcek, x + 19 * olcek, y + 2 * olcek], fill=renk)
+    drw.polygon([(x + 19 * olcek, y - 52 * olcek), (x + 42 * olcek, y - 44 * olcek),
+                 (x + 42 * olcek, y - 22 * olcek), (x + 19 * olcek, y - 30 * olcek)], fill=renk)
+
+
+def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
+    """Yuvarlak hatli sevimli 2D karakter (tur bazli kulak/agiz detaylari)."""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(img, "RGBA")
+    tur = str(kisi.get("tur") or "").lower()
+    kurk = _renk_bul(kisi.get("kurk_sac"), (247, 147, 68))
+    kiyafet = _renk_bul(kisi.get("kiyafet"), (64, 196, 196))
+    goz_r = _renk_bul(kisi.get("goz"), (80, 50, 30))
+    koyu = _koyult(kurk)
+    s = olcek
+    bob = -abs(math.sin(t * 2.1 + faz)) * zipla
+    cy = taban_y + bob
+    govde_w, govde_h = int(150 * s), int(190 * s)
+    # ayaklar
+    d.ellipse([cx - 88 * s, cy - 26 * s, cx - 18 * s, cy + 6 * s], fill=koyu)
+    d.ellipse([cx + 18 * s, cy - 26 * s, cx + 88 * s, cy + 6 * s], fill=koyu)
+    # govde (tulum/elbise)
+    d.rounded_rectangle([cx - govde_w // 2, cy - govde_h, cx + govde_w // 2, cy - 12 * s],
+                        radius=int(48 * s), fill=kiyafet, outline=_koyult(kiyafet), width=max(3, int(5 * s)))
+    d.ellipse([cx - 42 * s, cy - govde_h + 62 * s, cx + 42 * s, cy - govde_h + 150 * s],
+              fill=(255, 250, 235), outline=_koyult(kiyafet), width=max(2, int(4 * s)))
+    # kollar (sallanir)
+    sall = math.sin(t * 2.4 + faz) * 22 * s
+    d.line([(cx - govde_w // 2 + 6 * s, cy - govde_h + 45 * s),
+            (cx - govde_w // 2 - 52 * s, cy - govde_h + 120 * s + sall)], fill=kurk, width=max(6, int(26 * s)))
+    d.line([(cx + govde_w // 2 - 6 * s, cy - govde_h + 45 * s),
+            (cx + govde_w // 2 + 52 * s, cy - govde_h + 120 * s - sall)], fill=kurk, width=max(6, int(26 * s)))
+    # bas
+    bas_r = int(105 * s)
+    bas_cy = cy - govde_h - bas_r + int(38 * s)
+    # kulaklar (ture gore)
+    kulak_sall = math.sin(t * 2.8 + faz) * 10 * s
+    if "tavşan" in tur or "tavsan" in tur:
+        for yon in (-1, 1):
+            kx = cx + yon * 52 * s + yon * kulak_sall
+            d.ellipse([kx - 26 * s, bas_cy - bas_r - 150 * s, kx + 26 * s, bas_cy - bas_r + 30 * s],
+                      fill=kurk, outline=koyu, width=max(3, int(5 * s)))
+            d.ellipse([kx - 13 * s, bas_cy - bas_r - 122 * s, kx + 13 * s, bas_cy - bas_r + 6 * s],
+                      fill=(255, 190, 205))
+    elif "kedi" in tur:
+        for yon in (-1, 1):
+            d.polygon([(cx + yon * 88 * s, bas_cy - bas_r + 18 * s),
+                       (cx + yon * 30 * s, bas_cy - bas_r - 66 * s),
+                       (cx + yon * 8 * s, bas_cy - bas_r + 34 * s)], fill=kurk, outline=koyu)
+    elif "köpek" in tur or "kopek" in tur:
+        for yon in (-1, 1):
+            d.ellipse([cx + yon * 78 * s - 30 * s, bas_cy - bas_r + 8 * s,
+                       cx + yon * 78 * s + 30 * s, bas_cy - bas_r + 112 * s], fill=koyu)
+    elif "fil" in tur:
+        for yon in (-1, 1):
+            d.ellipse([cx + yon * 84 * s - 44 * s, bas_cy - 52 * s, cx + yon * 84 * s + 44 * s, bas_cy + 52 * s],
+                      fill=kurk, outline=koyu, width=max(3, int(5 * s)))
+    elif "kuş" in tur or "kus" in tur or "papağan" in tur:
+        for k in range(3):
+            d.arc([cx - 30 * s + k * 18 * s, bas_cy - bas_r - 52 * s, cx + 10 * s + k * 18 * s, bas_cy - bas_r + 30 * s],
+                  start=180, end=360, fill=kurk, width=max(4, int(9 * s)))
+    else:  # ayi vb yuvarlak kulaklar
+        for yon in (-1, 1):
+            d.ellipse([cx + yon * 74 * s - 34 * s, bas_cy - bas_r - 34 * s,
+                       cx + yon * 74 * s + 34 * s, bas_cy - bas_r + 34 * s], fill=kurk, outline=koyu, width=max(3, int(5 * s)))
+            d.ellipse([cx + yon * 74 * s - 17 * s, bas_cy - bas_r - 17 * s,
+                       cx + yon * 74 * s + 17 * s, bas_cy - bas_r + 17 * s], fill=(255, 200, 180))
+    d.ellipse([cx - bas_r, bas_cy - bas_r, cx + bas_r, bas_cy + bas_r], fill=kurk, outline=koyu, width=max(3, int(5 * s)))
+    # yanaklar
+    for yon in (-1, 1):
+        d.ellipse([cx + yon * 62 * s - 20 * s, bas_cy + 22 * s, cx + yon * 62 * s + 20 * s, bas_cy + 48 * s],
+                  fill=(255, 150, 170, 160))
+    # gozler (kirpma: ust kapak iner)
+    for yon in (-1, 1):
+        gx, gy = cx + yon * 38 * s, bas_cy - 8 * s
+        if kirp:
+            d.arc([gx - 17 * s, gy - 12 * s, gx + 17 * s, gy + 14 * s], start=15, end=165,
+                  fill=(60, 40, 30), width=max(3, int(6 * s)))
+        else:
+            d.ellipse([gx - 19 * s, gy - 25 * s, gx + 19 * s, gy + 25 * s], fill=(255, 255, 255), outline=koyu, width=max(2, int(3 * s)))
+            d.ellipse([gx - 10 * s, gy - 14 * s, gx + 10 * s, gy + 14 * s], fill=goz_r)
+            d.ellipse([gx - 5 * s, gy - 10 * s, gx + 3 * s, gy - 2 * s], fill=(255, 255, 255))
+    # burun
+    if "kuş" in tur or "kus" in tur or "papağan" in tur:
+        d.polygon([(cx - 16 * s, bas_cy + 16 * s), (cx + 16 * s, bas_cy + 16 * s), (cx, bas_cy + 40 * s)],
+                  fill=(255, 150, 40), outline=(210, 110, 20))
+    elif "fil" in tur:
+        d.line([(cx, bas_cy + 18 * s), (cx + 14 * s, bas_cy + 58 * s), (cx - 6 * s, bas_cy + 84 * s)],
+               fill=koyu, width=max(4, int(13 * s)))
+    else:
+        d.ellipse([cx - 13 * s, bas_cy + 12 * s, cx + 13 * s, bas_cy + 32 * s], fill=(230, 110, 130), outline=(190, 80, 100))
+    # agiz: genlige gore acilir (dudak senkronu)
+    a = max(0.0, min(1.2, float(agiz)))
+    if a > 0.07:
+        aw, ah = int(52 * s * (0.5 + 0.5 * a)), max(6, int((12 + 44 * a) * s))
+        my = bas_cy + 46 * s
+        d.ellipse([cx - aw // 2, my, cx + aw // 2, my + ah], fill=(120, 35, 45), outline=(90, 25, 35))
+        d.ellipse([cx - aw // 3, my + ah * 0.55, cx + aw // 3, my + ah], fill=(255, 130, 160))
+    else:
+        d.arc([cx - 30 * s, bas_cy + 34 * s, cx + 30 * s, bas_cy + 78 * s], start=20, end=160,
+              fill=(120, 60, 50), width=max(3, int(6 * s)))
+    # aksesuar ipucu (fular/kurdele/sapka)
+    aksesuar = str(kisi.get("aksesuar") or "").lower()
+    if "kurdele" in aksesuar:
+        akx, aky = cx + 62 * s, bas_cy - bas_r + 8 * s
+        d.polygon([(akx, aky), (akx + 44 * s, aky - 20 * s), (akx + 44 * s, aky + 22 * s)], fill=(255, 92, 140))
+        d.polygon([(akx, aky), (akx - 44 * s, aky - 20 * s), (akx - 44 * s, aky + 22 * s)], fill=(255, 92, 140))
+        d.ellipse([akx - 10 * s, aky - 10 * s, akx + 10 * s, aky + 10 * s], fill=(220, 60, 110))
+    elif "fular" in aksesuar:
+        d.rounded_rectangle([cx - 52 * s, bas_cy + 62 * s, cx + 52 * s, bas_cy + 92 * s],
+                            radius=int(14 * s), fill=(96, 197, 107), outline=(60, 150, 70), width=max(2, int(4 * s)))
+    elif "şapka" in aksesuar or "sapka" in aksesuar or "bere" in aksesuar:
+        d.pieslice([cx - 78 * s, bas_cy - bas_r - 34 * s, cx + 78 * s, bas_cy - bas_r + 66 * s],
+                   start=180, end=360, fill=(255, 120, 90), outline=(210, 80, 50), width=max(2, int(4 * s)))
+    return img
+
+
+def _sahne_karesi_ciz(sahne_idx, segment, t_rel, dur, t_global, agiz_amp, kart, kirp_seed=0, sarki_satiri=None):
+    """Tek kare native vektorel cizgi film sahnesi (arka plan + karakterler + notalar)."""
+    from PIL import Image
+    img = Image.new("RGB", (1920, 1080), (135, 206, 250))
+    variant = sahne_idx % 5
+    _arkaplan_ciz(img, sahne_idx, t_global, variant)
+    d = None
+    kisiler = (kart or {}).get("karakterler") or []
+    zipla = 26 if segment.get("tip") == "sarki" else 10
+    for ci, kisi in enumerate(kisiler[:2]):
+        cx = 640 if ci == 0 else 1290
+        olcek = 1.05 if ci == 0 else 0.95
+        kirp = ((t_global + ci * 1.7 + kirp_seed) % 3.9) < 0.14
+        amp = agiz_amp if (ci == 0 or segment.get("tip") == "sarki") else agiz_amp * 0.4
+        _karakter_ciz(img, cx, 1010, olcek, kisi, t_global, amp, kirp, zipla, faz=ci * 1.3)
+    if segment.get("tip") == "sarki":
+        from PIL import ImageDraw as _ID2
+        dd = _ID2.Draw(img, "RGBA")
+        renkler = [(255, 92, 140), (92, 164, 240), (255, 170, 40), (96, 197, 107), (168, 130, 245)]
+        for ni in range(7):
+            nx = int((ni * 270 + t_global * 40) % 2000 - 40)
+            ny = int(300 + 240 * math.sin(t_global * 1.4 + ni * 1.9) + (ni % 3) * 40)
+            _muzik_notasi(dd, nx, ny, 1.1, renkler[ni % len(renkler)])
+    return img.convert("RGBA")
 
 
 # ---------------- ana akis ----------------
@@ -562,10 +847,11 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     gecmise_kaydet(konu, baslik)
     muzsec.gecmise_kaydet_muzik(muzik)
     # Sahneler (40): promptu segment suresine orantili dagit
+    # Sahneler native vektorel motorla kare kare cizilir (harici gorsel API yok);
+    # promptlar yalnizca plan metadatasi olarak tutulur.
     sahne_yollari = []
     for i, p in enumerate(prompts):
         yol = os.path.join(klasor, f"sahne_{i + 1:02d}.jpg")
-        bu.gorsel_uret(p["prompt"], yol, env, seed=p.get("seed"))
         sahne_yollari.append((yol, p["bolum"]))
     sahneeler = []
     seg_sayac = {}
@@ -582,7 +868,7 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     kapak_cizgi_uret(baslik, kart, kapak, env)
     mp4 = os.path.join(klasor, "cizgi_film.mp4")
     bolum_basliklari = [s.get("baslik") or "" for s in segmentler]
-    video_renderle_cizgi(sahneeler, baslangiclar, segmentler, mix_wav, mp4)
+    video_renderle_cizgi(sahneeler, baslangiclar, segmentler, mix_wav, mp4, kart=kart)
     seo = bu.seo_paketi_uret(baslik=baslik, konu=konu, bolum_basliklari=bolum_basliklari, env=env)
     aciklama = bu.aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=seo)
     aciklama += (f"\n\nMüzik: {muzik.get('baslik')} — {muzik.get('lisans')} "

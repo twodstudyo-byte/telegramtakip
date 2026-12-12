@@ -1,9 +1,10 @@
 name: 2D Studyo Cocuk Cizgi Film (Haftalik)
 
-# Pazartesi ve Cuma 16:00 TR (13:00 UTC, TR sabit UTC+3) + manuel Run workflow.
+# Yalnizca Cuma 16:00 TR (13:00 UTC, TR sabit UTC+3) - haftada 1 kez (gunluk kota korumasi)
+# + manuel Run workflow.
 on:
   schedule:
-    - cron: "0 13 * * 1,5"
+    - cron: "0 13 * * 5"
   workflow_dispatch:
     inputs:
       konu:
