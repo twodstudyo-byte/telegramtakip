@@ -357,19 +357,77 @@ def _yayin_ozeti_satiri(ad, s):
 
 
 def _gh_indir(uzak_yol, yerel_yol):
-    """Depodaki dosyayi yerel yola indirir (base64 icerik). Basarida True."""
+    """Depodaki dosyayi yerel yola indirir (base64 icerik). Basarida True.
+
+    Buyuk dosyalarda (mp4) Contents API 'content' bos doner; o durumda
+    download_url (raw) uzerinden indirme yapilir.
+    """
     try:
         import base64 as _b64
         _resp = _gh_api("GET", uzak_yol)
         if not _resp or _resp.get("__404__"):
             return False
-        _icerik = _b64.b64decode(_resp.get("content") or "")
+        _icerik_b64 = _resp.get("content") or ""
+        if _icerik_b64:
+            _icerik = _b64.b64decode(_icerik_b64)
+        else:
+            _url = _resp.get("download_url")
+            if not _url:
+                return False
+            _token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+            _hdr = {"User-Agent": UA}
+            if _token:
+                _hdr["Authorization"] = f"Bearer {_token}"
+            _r = requests.get(_url, headers=_hdr, timeout=600)
+            _r.raise_for_status()
+            _icerik = _r.content
+        _beklenen = _resp.get("size")
+        if _beklenen and len(_icerik) != int(_beklenen):
+            print(f"UYARI: GitHub indirme boyutu uyumsuz ({uzak_yol}: {len(_icerik)} != {_beklenen}).")
+            return False
         os.makedirs(os.path.dirname(os.path.abspath(yerel_yol)), exist_ok=True)
         open(yerel_yol, "wb").write(_icerik)
         return True
     except Exception as e:
         print(f"UYARI: GitHub indirme basarisiz ({uzak_yol}): {e}")
         return False
+
+
+def _yerel_blob_sha(yerel_yol):
+    """Yerel dosyanin git blob SHA1'ini hesaplar (GitHub 'sha' alaniyle ayni format)."""
+    import hashlib as _hl
+    _veri = open(yerel_yol, "rb").read()
+    return _hl.sha1(b"blob " + str(len(_veri)).encode() + b"\x00" + _veri).hexdigest()
+
+
+def _uzak_blob_sha(uzak_yol):
+    """Depodaki dosyanin git blob SHA'sini doner; erisilemiyorsa None."""
+    try:
+        _resp = _gh_api("GET", uzak_yol)
+        if not _resp or _resp.get("__404__"):
+            return None
+        return _resp.get("sha")
+    except Exception as e:
+        print(f"UYARI: uzak SHA alinamadi ({uzak_yol}): {e}")
+        return None
+
+
+def _medya_guncelle(uzak_yol, yerel_yol):
+    """Yerel kopya uzak SHA ile ayniysa dokunma; degilse/eksikse zorla yeniden indir.
+
+    Her onay denemesinde onbellekte eski video kalmamasini saglar:
+    uzak SHA alinamazsa indirme denenir, indirme de basarisizsa False doner
+    (eski dosya yayinlanmaz).
+    """
+    _uzak_sha = _uzak_blob_sha(uzak_yol)
+    try:
+        if _uzak_sha and os.path.exists(yerel_yol) and _yerel_blob_sha(yerel_yol) == _uzak_sha:
+            print(f"Medya guncel (SHA eslesiyor): {uzak_yol}")
+            return True
+    except Exception:
+        pass
+    print(f"Medya zorla guncelleniyor: {uzak_yol}")
+    return _gh_indir(uzak_yol, yerel_yol)
 
 
 def _onay_kurtar_ve_indir(cfg):
@@ -379,10 +437,12 @@ def _onay_kurtar_ve_indir(cfg):
         return None
     _mp4_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_bolum.mp4")
     _kapak_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_kapak.jpg")
-    if not os.path.exists(_mp4_yerel):
-        _gh_indir("data/media_tmp/son_bolum.mp4", _mp4_yerel)
-    if not os.path.exists(_kapak_yerel):
-        _gh_indir("data/media_tmp/son_kapak.jpg", _kapak_yerel)
+    # Her onay denemesinde SHA kontrolu: yerel kopya eskiyse zorla yeniden indir.
+    # Indirme basarisizsa eski video yayinlanmaz (onbellekte bayat medya riski yok).
+    if not _medya_guncelle("data/media_tmp/son_bolum.mp4", _mp4_yerel):
+        print("Kurtarma: depodaki son_bolum.mp4 guncellenemedi/indirilmedi; yayinlanamaz.")
+        return None
+    _medya_guncelle("data/media_tmp/son_kapak.jpg", _kapak_yerel)
     if not os.path.exists(_mp4_yerel):
         print("Kurtarma: depodaki son_bolum.mp4 indirilemedi; yayinlanamaz.")
         return None

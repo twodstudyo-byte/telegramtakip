@@ -106,7 +106,14 @@ jobs:
           git config user.email "bot@twodstudyo.local"
           git rebase --abort 2>/dev/null || true
           git merge --abort 2>/dev/null || true
-          git add data/replied_comments.json data/onay_bekleyen.json data/media_tmp/son_bolum.mp4 data/media_tmp/son_kapak.jpg outputs/kayip-frekans/assets/sahne/ 2>/dev/null || true
+          git add data/replied_comments.json data/onay_bekleyen.json outputs/kayip-frekans/assets/sahne/ 2>/dev/null || true
+          if [ -f data/media_tmp/son_bolum.mp4 ] && [ -f data/media_tmp/son_kapak.jpg ]; then
+            git add -f data/media_tmp/son_bolum.mp4 data/media_tmp/son_kapak.jpg
+          elif [ -f data/media_tmp/son_bolum.mp4 ]; then
+            git add -f data/media_tmp/son_bolum.mp4
+          elif [ -f data/media_tmp/son_kapak.jpg ]; then
+            git add -f data/media_tmp/son_kapak.jpg
+          fi
           git add outputs/kayip-frekans/hikaye_durumu.json outputs/kayip-frekans/kartlar.json outputs/kayip-frekans/stt_raporu.json outputs/kayip-frekans/son_uretim.json outputs/kayip-frekans/groq_senaryo_bolum*.json || true
           if git diff --cached --quiet; then
             echo "Kaydedilecek durum degisikligi yok."
