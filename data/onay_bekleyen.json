@@ -7,8 +7,9 @@
     "seri_no": 1,
     "bolum_no": 1,
     "baslik": "GELECEKTEN ANONS MU?",
-    "created_at": "2026-12-12T12:33:16",
-    "expires_at": "2026-12-12T14:33:16",
-    "kurtarma": "producer_son_medya"
+    "created_at": "2026-12-12T16:11:37",
+    "expires_at": "2026-12-12T18:11:37",
+    "kurtarma": "producer_son_medya",
+    "durum": "bekliyor"
   }
 }

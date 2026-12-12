@@ -115,6 +115,8 @@ def get_updates(cfg, offset, timeout=25):
 # ---------------- onay (pending) durumu: yerel dosya + GitHub deposu (kalici) ----------------
 _ONAY_REMOTE_PATH = "data/onay_bekleyen.json"
 _ONAY_SHA = {"sha": None}
+_GH_PUBLIC_REPO = "twodstudyo-byte/telegramtakip"  # repo cozulemeyince raw fallback icin son care
+_GH_SON_HATA = {"mesaj": None}
 
 
 def _gh_repo():
@@ -158,6 +160,36 @@ def _gh_api(method, path, body=None):
     return r.json()
 
 
+def _gh_hata_metni(e, yol):
+    """HTTP hatasini 'HTTP <kod> - <yol>' biciminde ayrintili metne cevirir."""
+    _resp = getattr(e, "response", None)
+    _kod = getattr(_resp, "status_code", None) if _resp is not None else None
+    if _kod:
+        return f"HTTP {_kod} - {yol}"
+    return f"{type(e).__name__}: {e} - {yol}"
+
+
+def _raw_url(uzak_yol):
+    repo = _gh_repo() or _GH_PUBLIC_REPO
+    return f"https://raw.githubusercontent.com/{repo}/{_gh_branch()}/{uzak_yol}"
+
+
+def _raw_oku(uzak_yol):
+    """Public repo raw URL fallback ile dosya baytlarini okur.
+
+    GITHUB_TOKEN yokken de calisir. HTTP hatasinda ayrintili RuntimeError firlatir:
+    "HTTP 404 - data/media_tmp/son_bolum.mp4 (raw fallback: <url>)".
+    """
+    _url = _raw_url(uzak_yol)
+    try:
+        r = requests.get(_url, headers={"User-Agent": UA}, timeout=600)
+    except Exception as e:
+        raise RuntimeError(_gh_hata_metni(e, uzak_yol)) from e
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code} - {uzak_yol} (raw fallback: {_url})")
+    return r.content
+
+
 def _yerel_yukle():
     if os.path.exists(STATE_PATH):
         try:
@@ -168,16 +200,34 @@ def _yerel_yukle():
 
 
 def _gh_uzak_yukle():
-    """Depodaki data/onay_bekleyen.json'i okur; erisilemiyorsa None."""
+    """Depodaki data/onay_bekleyen.json'i okur; erisilemiyorsa None.
+
+    Token/repo yoksa veya API hata verirse public raw URL fallback denenir.
+    Basarisizlikta ayrintili sebep _GH_SON_HATA'ya yazilir (kurtarma akisi
+    bunu Telegram'a aynen bildirir; hata yutulmasi artik sessiz degil).
+    """
+    _hata = None
     try:
         import base64 as _b64
         resp = _gh_api("GET", _ONAY_REMOTE_PATH)
-        if not resp or resp.get("__404__"):
-            return None
-        _ONAY_SHA["sha"] = resp.get("sha")
-        return json.loads(_b64.b64decode(resp.get("content") or "").decode("utf-8"))
+        if resp and not resp.get("__404__"):
+            _ONAY_SHA["sha"] = resp.get("sha")
+            _GH_SON_HATA["mesaj"] = None
+            return json.loads(_b64.b64decode(resp.get("content") or "").decode("utf-8"))
+        if resp and resp.get("__404__"):
+            _hata = f"HTTP 404 - {_ONAY_REMOTE_PATH}"
+        else:
+            _hata = "GITHUB_TOKEN/repo yok (GitHub API kullanilamiyor)"
     except Exception as e:
-        print(f"UYARI: onay durumu GitHub'dan okunamadi ({e}); yerel dosya kullaniliyor.")
+        _hata = _gh_hata_metni(e, _ONAY_REMOTE_PATH)
+    try:
+        _veri = json.loads(_raw_oku(_ONAY_REMOTE_PATH).decode("utf-8"))
+        print(f"Onay durumu raw URL'den okundu (API hatasi: {_hata}).")
+        _GH_SON_HATA["mesaj"] = None
+        return _veri
+    except Exception as e:
+        _GH_SON_HATA["mesaj"] = f"{_hata or 'GitHub API hatasi'}; raw fallback: {e}"
+        print(f"UYARI: onay durumu GitHub'dan okunamadi ({_GH_SON_HATA['mesaj']}); yerel dosya kullaniliyor.")
         return None
 
 
@@ -357,40 +407,60 @@ def _yayin_ozeti_satiri(ad, s):
 
 
 def _gh_indir(uzak_yol, yerel_yol):
-    """Depodaki dosyayi yerel yola indirir (base64 icerik). Basarida True.
+    """Depodaki dosyayi yerel yola indirir. Basarida True doner.
 
-    Buyuk dosyalarda (mp4) Contents API 'content' bos doner; o durumda
-    download_url (raw) uzerinden indirme yapilir.
+    Sira: GitHub Contents API (base64; buyuk mp4 icin download_url) ->
+    basarisizsa public raw URL fallback (GITHUB_TOKEN yokken de calisir).
+    Iki yol da basarisizsa ayrintili RuntimeError firlatir; hata yutulmaz:
+    "HTTP 404 - data/media_tmp/son_bolum.mp4; raw fallback: HTTP 404 - ...".
+    Cagiran (onay akisi) bu hatayi Telegram'a aynen bildirir.
     """
+    import base64 as _b64
+    _hata = None
+    _resp = None
     try:
-        import base64 as _b64
         _resp = _gh_api("GET", uzak_yol)
-        if not _resp or _resp.get("__404__"):
-            return False
-        _icerik_b64 = _resp.get("content") or ""
-        if _icerik_b64:
-            _icerik = _b64.b64decode(_icerik_b64)
-        else:
-            _url = _resp.get("download_url")
-            if not _url:
-                return False
-            _token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
-            _hdr = {"User-Agent": UA}
-            if _token:
-                _hdr["Authorization"] = f"Bearer {_token}"
-            _r = requests.get(_url, headers=_hdr, timeout=600)
-            _r.raise_for_status()
-            _icerik = _r.content
-        _beklenen = _resp.get("size")
-        if _beklenen and len(_icerik) != int(_beklenen):
-            print(f"UYARI: GitHub indirme boyutu uyumsuz ({uzak_yol}: {len(_icerik)} != {_beklenen}).")
-            return False
+    except Exception as e:
+        _hata = _gh_hata_metni(e, uzak_yol)
+    if _resp and not _resp.get("__404__"):
+        try:
+            _icerik_b64 = _resp.get("content") or ""
+            if _icerik_b64:
+                _icerik = _b64.b64decode(_icerik_b64)
+            else:
+                _url = _resp.get("download_url")
+                if not _url:
+                    raise RuntimeError(f"download_url yok - {uzak_yol}")
+                _token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+                _hdr = {"User-Agent": UA}
+                if _token:
+                    _hdr["Authorization"] = f"Bearer {_token}"
+                _r = requests.get(_url, headers=_hdr, timeout=600)
+                _r.raise_for_status()
+                _icerik = _r.content
+            _beklenen = _resp.get("size")
+            if _beklenen and len(_icerik) != int(_beklenen):
+                raise RuntimeError(f"boyut uyumsuzlugu - {uzak_yol}: {len(_icerik)} != {_beklenen}")
+            os.makedirs(os.path.dirname(os.path.abspath(yerel_yol)), exist_ok=True)
+            open(yerel_yol, "wb").write(_icerik)
+            return True
+        except Exception as e:
+            _hata = _gh_hata_metni(e, uzak_yol) if hasattr(e, "response") else str(e)
+    elif _resp and _resp.get("__404__"):
+        _hata = f"HTTP 404 - {uzak_yol}"
+    elif _hata is None:
+        _hata = "GITHUB_TOKEN/repo yok (GitHub API kullanilamiyor)"
+    # Public raw URL fallback (token yokken de calisir)
+    try:
+        _icerik = _raw_oku(uzak_yol)
+    except Exception as e:
+        raise RuntimeError(f"{_hata}; raw fallback: {e}") from e
+    try:
         os.makedirs(os.path.dirname(os.path.abspath(yerel_yol)), exist_ok=True)
         open(yerel_yol, "wb").write(_icerik)
-        return True
     except Exception as e:
-        print(f"UYARI: GitHub indirme basarisiz ({uzak_yol}): {e}")
-        return False
+        raise RuntimeError(_gh_hata_metni(e, uzak_yol)) from e
+    return True
 
 
 def _yerel_blob_sha(yerel_yol):
@@ -416,8 +486,9 @@ def _medya_guncelle(uzak_yol, yerel_yol):
     """Yerel kopya uzak SHA ile ayniysa dokunma; degilse/eksikse zorla yeniden indir.
 
     Her onay denemesinde onbellekte eski video kalmamasini saglar:
-    uzak SHA alinamazsa indirme denenir, indirme de basarisizsa False doner
-    (eski dosya yayinlanmaz).
+    uzak SHA alinamazsa (orn. tokensiz) indirme zorla denenir; indirme de
+    basarisizsa _gh_indir ayrintili RuntimeError firlatir ve eski dosya
+    yayinlanmaz (hata cagirana/Telegram'a aynen tasinir).
     """
     _uzak_sha = _uzak_blob_sha(uzak_yol)
     try:
@@ -427,29 +498,46 @@ def _medya_guncelle(uzak_yol, yerel_yol):
     except Exception:
         pass
     print(f"Medya zorla guncelleniyor: {uzak_yol}")
-    return _gh_indir(uzak_yol, yerel_yol)
+    _ok = _gh_indir(uzak_yol, yerel_yol)
+    if _ok is False:  # savunma: eski sozlesmede kalan hicbir yol sessizce gecmesin
+        raise RuntimeError(f"GitHub indirme basarisiz - {uzak_yol}")
+    return True
 
 
 def _onay_kurtar_ve_indir(cfg):
-    """Depodaki data/onay_bekleyen.json + data/media_tmp/* dosyalarini indirip pend kurar."""
+    """Depodaki data/onay_bekleyen.json + data/media_tmp/* dosyalarini indirip pend kurar.
+
+    Her basarisizlikta ayrintili RuntimeError firlatir (orn.
+    "HTTP 404 - data/media_tmp/son_bolum.mp4"); ana dongu bu hatayi
+    Telegram'a "GitHub indirme hatası: ..." olarak aynen bildirir.
+    Sessiz None donusu yoktur: "bekleyen yok" ile gercek hata birbirinden ayrilir.
+    """
+    _GH_SON_HATA["mesaj"] = None
     _kayit = _gh_uzak_yukle()
-    if not _kayit or not _kayit.get("pending"):
-        return None
+    if not _kayit:
+        raise RuntimeError(_GH_SON_HATA.get("mesaj") or f"HTTP 404 - {_ONAY_REMOTE_PATH}")
+    if not _kayit.get("pending"):
+        _son = _kayit.get("son_yayin") or {}
+        raise RuntimeError(
+            f"{_ONAY_REMOTE_PATH} bulundu ancak pending kaydi yok "
+            f"(son durum: {_son.get('durum') or 'belirsiz'}; "
+            f"son_yayin={_son.get('durum') or '-'})")
     _mp4_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_bolum.mp4")
     _kapak_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_kapak.jpg")
     # Her onay denemesinde SHA kontrolu: yerel kopya eskiyse zorla yeniden indir.
-    # Indirme basarisizsa eski video yayinlanmaz (onbellekte bayat medya riski yok).
-    if not _medya_guncelle("data/media_tmp/son_bolum.mp4", _mp4_yerel):
-        print("Kurtarma: depodaki son_bolum.mp4 guncellenemedi/indirilmedi; yayinlanamaz.")
-        return None
-    _medya_guncelle("data/media_tmp/son_kapak.jpg", _kapak_yerel)
+    # Indirme basarisizsa RuntimeError yukselir; eski video yayinlanmaz.
+    _medya_guncelle("data/media_tmp/son_bolum.mp4", _mp4_yerel)  # hata firlatirsa tasinir
+    try:
+        _medya_guncelle("data/media_tmp/son_kapak.jpg", _kapak_yerel)
+    except Exception as e:
+        print(f"UYARI: kapak guncellenemedi, yayin kapaksiz suruyor ({e})")
     if not os.path.exists(_mp4_yerel):
-        print("Kurtarma: depodaki son_bolum.mp4 indirilemedi; yayinlanamaz.")
-        return None
+        raise RuntimeError(f"HTTP 404 - data/media_tmp/son_bolum.mp4")
     pend = dict(_kayit["pending"])
     pend["folder"] = BASE
     pend["mp4"] = os.path.abspath(_mp4_yerel)
     pend["kapak"] = os.path.abspath(_kapak_yerel) if os.path.exists(_kapak_yerel) else pend.get("kapak")
+    pend["durum"] = "bekliyor"
     pend["kurtarma"] = "github_media_tmp"
     return pend
 
@@ -1261,8 +1349,18 @@ def main():
                 if _komut == "onay":
                     send_message(cfg, chat_id,
                                  "Onay alındı, video GitHub'dan çekiliyor ve Instagram + YouTube'a yükleniyor...")
+                    _gh_hata = None
                     if not pend or (pend.get("mp4") and not os.path.exists(str(pend.get("mp4")))):
-                        _kurt = _onay_kurtar_ve_indir(cfg) or _son_uretimden_kurtar(cfg)
+                        try:
+                            _kurt = _onay_kurtar_ve_indir(cfg)
+                        except Exception as e:
+                            # Hata yutulmaz: tam sebep dogrudan Telegram'a bildirilir.
+                            _gh_hata = str(e)
+                            print(f"GitHub kurtarma hatasi: {_gh_hata}", flush=True)
+                            send_message(cfg, chat_id, f"GitHub indirme hatası: {_gh_hata}")
+                            _kurt = None
+                        if not _kurt:
+                            _kurt = _son_uretimden_kurtar(cfg)
                         if _kurt:
                             _st = load_pending()
                             _st["pending"] = _kurt
@@ -1270,7 +1368,7 @@ def main():
                             pend = _kurt
                             send_message(cfg, chat_id,
                                          "Bekleyen kayıt bulunamadı; son üretilen bölüm kurtarılıp yayınlanıyor...")
-                    if not pend:
+                    if not pend and not _gh_hata:
                         send_message(cfg, chat_id,
                                      "Onaylanacak bekleyen video yok. Yeni bölüm üretilince buradan göndereceğim.")
                     else:
