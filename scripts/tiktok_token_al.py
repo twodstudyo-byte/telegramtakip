@@ -53,24 +53,32 @@ def _env_yaz(name, value):
 
 
 def main():
-    ckey = _env_oku("TIKTOK_CLIENT_KEY")
-    csecret = _env_oku("TIKTOK_CLIENT_SECRET")
+    ckey = _env_oku("TIKTOK_CLIENT_KEY").strip()
+    csecret = _env_oku("TIKTOK_CLIENT_SECRET").strip()
     if not ckey or not csecret:
         print("HATA: .env'de TIKTOK_CLIENT_KEY ve TIKTOK_CLIENT_SECRET gerekli.")
         print("developers.tiktok.com > Uygulamaniz > Clients and Authentication Keys bolumunden alin;")
-        print("Redirect URI alanina ayni degeri (varsayilan http://127.0.0) kaydedin.")
+        print("Redirect URI alanina ayni degeri (varsayilan http://127.0.0:8080/) kaydedin.")
         return 2
-    redirect_uri = (_env_oku("TIKTOK_REDIRECT_URI") or "http://127.0.0").strip()
+    # Sandbox kaydi ile birebir: http://127.0.0:8080/ (sondaki / dahil)
+    redirect_uri = (_env_oku("TIKTOK_REDIRECT_URI") or "http://127.0.0:8080/").strip()
     parsed = urllib.parse.urlparse(redirect_uri)
-    port = parsed.port or 80
+    port = parsed.port or 8080
     host = parsed.hostname or "127.0.0.1"
     state = secrets.token_hex(8)
+    # PKCE (S256): Desktop OAuth v2 icin gerekli
+    import base64 as _b64
+    import hashlib as _hl
+    code_verifier = secrets.token_urlsafe(64)[:96]
+    code_challenge = _b64.urlsafe_b64encode(_hl.sha256(code_verifier.encode("utf-8")).digest()).decode("ascii").rstrip("=")
     qs = urllib.parse.urlencode({
         "client_key": ckey,
         "response_type": "code",
         "scope": SCOPE,
         "redirect_uri": redirect_uri,
         "state": state,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
     })
     auth_url = f"https://tiktok.com/v2/auth/authorize?{qs}"
     print("TikTok onay URL'si tarayicida aciliyor (acilmazsa kopyalayin):")
@@ -138,6 +146,7 @@ def main():
             "code": code,
             "grant_type": "authorization_code",
             "redirect_uri": redirect_uri,
+            "code_verifier": code_verifier,
         },
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         timeout=120,
