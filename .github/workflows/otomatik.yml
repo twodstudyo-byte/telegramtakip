@@ -50,6 +50,8 @@ jobs:
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
+          git rebase --abort 2>/dev/null || true
+          git merge --abort 2>/dev/null || true
           git add data/replied_comments.json data/onay_bekleyen.json outputs/kayip-frekans/hikaye_durumu.json || true
           if git diff --cached --quiet; then
             echo "Kaydedilecek durum degisikligi yok."
@@ -57,7 +59,14 @@ jobs:
             git commit -m "otomat: yorum durumu guncelleme"
             _ok=0
             for _i in 1 2 3; do
-              git pull --rebase --autostash origin main || true
+              git fetch origin main
+              if ! git merge -s recursive -X ours origin/main --no-edit 2>/dev/null; then
+                git merge --abort 2>/dev/null || true
+                git merge -X ours origin/main --no-edit || true
+                git checkout --ours . 2>/dev/null || true
+                git add -A 2>/dev/null || true
+                git commit --no-edit 2>/dev/null || true
+              fi
               if git push origin main; then _ok=1; break; fi
               echo "push denemesi $_i basarisiz; 2 sn sonra tekrar..."
               sleep 2
