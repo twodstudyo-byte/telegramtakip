@@ -385,7 +385,7 @@ def yt_yorumlari_topla(env):
     for vid in vids:
         try:
             r = svc.commentThreads().list(part="snippet,replies", videoId=vid,
-                                          maxResults=100, order="timeDesc",
+                                          maxResults=100, order="time",
                                           textFormat="plainText").execute()
         except Exception as e:
             hata = _yt_hata_raporla(e)

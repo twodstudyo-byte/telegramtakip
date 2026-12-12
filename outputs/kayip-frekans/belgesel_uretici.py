@@ -479,7 +479,7 @@ def video_renderle(sahneeler, bolum_baslangiclar, bolum_basliklari, mix_wav, cik
     import subprocess
     from PIL import Image
     buyukler = []
-    for yol, _a, _b, _bi in sahneler:
+    for yol, _a, _b, _bi in sahneeler:
         im = Image.open(yol).convert("RGB")
         # 1.11x buyutulmus kaynak (kamera hareket payi)
         buyukler.append(im.resize((2132, 1200), Image.LANCZOS))

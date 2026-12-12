@@ -962,6 +962,32 @@ def _cerebras_models(key):
     return out
 
 
+def _tool_calistir(name, args, _seen, _dup):
+    """Ayni arac + ayni parametre tekrarini engeller (15-adim dongu kilidi).
+
+    Donus: (sonuc_metni, donguyu_kir_sarti). Ilk cagrida aracti calistirir ve
+    sonucu onbellege alir; ayni cagri tekrarlarsa onbellegi kullanir, ucuncu
+    tekrarda mevcut sonuc ozetiyle donguden net cikis yapar.
+    """
+    try:
+        _anahtar = (str(name), json.dumps(args or {}, sort_keys=True, ensure_ascii=False, default=str))
+    except Exception:
+        _anahtar = (str(name), str(args))
+    if _anahtar in _seen:
+        _dup[_anahtar] = _dup.get(_anahtar, 0) + 1
+        if _dup[_anahtar] >= 2:
+            _oz = " ".join(str(_seen[_anahtar]).split())[:700]
+            return (f"İşlemi tekrar çalıştırmadan mevcut sonuçla bitiriyorum:\n{_oz}", True)
+        return _seen[_anahtar], False
+    try:
+        _sonuc = TOOL_EXEC[name](args or {})
+    except Exception as e:
+        _sonuc = f"HATA: {e}"
+    _metin = str(_sonuc)[:6000]
+    _seen[_anahtar] = _metin
+    return _metin, False
+
+
 def _openai_compat_turn(cfg, user_text, key, primary, candidates, url, label):
     """OpenAI uyumlu saglayicilar (Cerebras) icin ortak function-calling dongusu."""
     if not key:
@@ -969,6 +995,7 @@ def _openai_compat_turn(cfg, user_text, key, primary, candidates, url, label):
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_text}]
     last_err = None
+    _tool_seen, _tool_dup = {}, {}
     for model in candidates:
         msgs = list(messages)
         try:
@@ -993,12 +1020,11 @@ def _openai_compat_turn(cfg, user_text, key, primary, candidates, url, label):
                         args = json.loads(fn.get("arguments") or "{}")
                     except Exception:
                         args = {}
-                    try:
-                        result = TOOL_EXEC[name](args)
-                    except Exception as e:
-                        result = f"HATA: {e}"
+                    result, _kir = _tool_calistir(name, args, _tool_seen, _tool_dup)
                     msgs.append({"role": "tool", "tool_call_id": call.get("id"),
-                                 "content": str(result)[:6000]})
+                                 "content": result})
+                    if _kir:
+                        return result
             return "Ajan dongusu sinirina ulasti; isteklerin bir kismini yaptim, detay icin logsuz tekrar yazar misin?"
         except Exception as e:
             last_err = e
@@ -1024,6 +1050,7 @@ def llm_turn_groq(cfg, user_text):
     # Belirtilen Groq zinciri ilk sirada; katalogda yoksa kesfedilen aktif modeller arkaya eklenir.
     candidates = list(dict.fromkeys(
         ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"] + (_groq_models(key)[:3] if key else [])))[:5]
+    _tool_seen, _tool_dup = {}, {}
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_text}]
     last_err = None
@@ -1064,12 +1091,11 @@ def llm_turn_groq(cfg, user_text):
                         args = json.loads(fn.get("arguments") or "{}")
                     except Exception:
                         args = {}
-                    try:
-                        result = TOOL_EXEC[name](args)
-                    except Exception as e:
-                        result = f"HATA: {e}"
+                    result, _kir = _tool_calistir(name, args, _tool_seen, _tool_dup)
                     msgs.append({"role": "tool", "tool_call_id": call.get("id"),
-                                 "content": str(result)[:6000]})
+                                 "content": result})
+                    if _kir:
+                        return result
             return "Ajan dongusu sinirina ulasti; isteklerin bir kismini yaptim, detay icin logsuz tekrar yazar misin?"
         except Exception as e:
             last_err = e
@@ -1083,6 +1109,7 @@ def llm_turn_openrouter(cfg, user_text):
     key = (cfg.get("openrouter") or "").strip()
     models = ["meta-llama/llama-3.3-70b-instruct:free", "google/gemini-2.0-flash-exp:free"]
     last_err = None
+    _tool_seen, _tool_dup = {}, {}
     for model in models:
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
                     {"role": "user", "content": user_text}]
@@ -1120,12 +1147,11 @@ def llm_turn_openrouter(cfg, user_text):
                         args = json.loads(fn.get("arguments") or "{}")
                     except Exception:
                         args = {}
-                    try:
-                        result = TOOL_EXEC[fn.get("name")](args)
-                    except Exception as e:
-                        result = f"HATA: {e}"
+                    result, _kir = _tool_calistir(fn.get("name"), args, _tool_seen, _tool_dup)
                     messages.append({"role": "tool", "tool_call_id": call.get("id"),
-                                     "content": str(result)[:6000]})
+                                     "content": result})
+                    if _kir:
+                        return result
             return "Ajan dongusu sinirina ulasti (15 adim)."
         except Exception as e:
             last_err = e
@@ -1151,6 +1177,7 @@ def llm_turn_gemini(cfg, user_text):
         _decls.append(types.FunctionDeclaration(
             name=_f["name"], description=_f["description"], parameters=_params))
     last_err = None
+    _tool_seen, _tool_dup = {}, {}
     for model in _models:
         for _deneme in range(2):  # 503 (yuksek talep) durumunda ayni modele 2,5 sn sonra 1 tekrar
             try:
@@ -1171,13 +1198,12 @@ def llm_turn_gemini(cfg, user_text):
                             args = dict(call.args or {})
                         except Exception:
                             args = {}
-                        try:
-                            result = TOOL_EXEC[call.name](args)
-                        except Exception as ex:
-                            result = f"HATA: {ex}"
+                        result, _kir = _tool_calistir(call.name, args, _tool_seen, _tool_dup)
+                        if _kir:
+                            return result
                         contents.append(types.Content(role="user", parts=[
                             types.Part.from_function_response(
-                                name=call.name, response={"result": str(result)[:6000]})]))
+                                name=call.name, response={"result": result})]))
                 return "Ajan dongusu sinirina ulasti (15 adim)."
             except Exception as e:
                 last_err = e
@@ -1235,12 +1261,48 @@ def _provider_call(name, fn, cfg, user_text, errs):
         return None
 
 
+def _kisa_sohbet_yaniti(text):
+    """Kisa selamlama/veda/tesekkur mesajlarina arac cagirmadan tek adimlik yanit.
+
+    Eylem kelimesi iceren (uret/yap/listele/oku/kontrol...) mesajlar bu yoldan
+    GECMEZ; normal LLM + tool zincirine gider.
+    """
+    t = _tr_norm(text)
+    if not t:
+        return None
+    kelimeler = t.split()
+    if len(kelimeler) > 6:
+        return None
+    eylem = ("uret", "hazirla", "yap", "baslat", "listele", "oku", "yaz", "gonder", "kontrol",
+             "durum", "video", "belgesel", "temizle", "sil", "duzelt", "ara", "bul", "cek")
+    if any(k in kelimeler for k in eylem):
+        return None
+    tesekkur = any(k in t for k in ("tesekkur", "sagol", "eyvallah", "thank"))
+    nasil = any(k in t for k in ("nasilsin", "nasılsın", "naber", "ne haber", "iyi misin"))
+    selam = any(t.startswith(p) or p in kelimeler for p in
+                ("merhaba", "selam", "gunaydin", "iyi gunler", "iyi aksamlar", "iyi geceler",
+                 "hello", "hey", "hi"))
+    veda = any(k in t for k in ("gorusuruz", "iyi geceler", "hoşça kal", "hosca kal"))
+    if nasil:
+        return "İyilik, senden naber? Bir işin olursa buradayım, çekinmeden yaz."
+    if tesekkur and not selam:
+        return "Rica ederim, ne demek. Başka bir şey olursa yaz."
+    if veda and not selam:
+        return "Görüşürüz, kendine iyi bak!"
+    if selam:
+        return "Merhaba! Nasıl yardımcı olabilirim?"
+    return None
+
+
 def llm_turn(cfg, user_text):
     """Sessiz coklu-model zinciri: Gemini -> Cerebras -> Groq -> OpenRouter (free).
 
     Her saglayici 429/500/502/503'te 1,5 sn bekleyip 1 kez tekrar denenir; yine duserse
     sonraki saglayiciya gecilir. Hepsi duserse admin'e hata ozeti uyarisi gonderilir.
     """
+    _kisa = _kisa_sohbet_yaniti(user_text)
+    if _kisa:
+        return _kisa
     errs = []
     _order = [("Gemini", cfg.get("gemini"), llm_turn_gemini),
               ("Cerebras", cfg.get("cerebras"), llm_turn_cerebras),
