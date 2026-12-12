@@ -11,7 +11,7 @@ import os
 import time
 
 API = "https://open.tiktokapis.com/v2"
-_TOKEN_URL = "https://open.tiktokapis.com/v1/oauth/token/"
+_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/"
 
 
 def _env_oku():

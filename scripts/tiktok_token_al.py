@@ -139,7 +139,7 @@ def main():
         print("UYARI: state uyusmuyor; yine de kod degistirilecektir.")
     import requests
     r = requests.post(
-        "https://open.tiktokapis.com/v1/oauth/token/",
+        "https://open.tiktokapis.com/v2/oauth/token/",
         data={
             "client_key": ckey,
             "client_secret": csecret,
