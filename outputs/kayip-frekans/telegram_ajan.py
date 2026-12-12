@@ -42,12 +42,75 @@ GROQ_URLS = [GROQ_URL, "https://api.groq.com/openai/v1/chat/completions"]  # 405
 
 # ---------------- env / ig modulu ----------------
 def _load_ig(folder):
-    path = os.path.join(folder, "instagram_yoneticisi.py")
-    name = "ig_" + re.sub(r"[^A-Za-z0-9]", "_", os.path.basename(folder))
+    # Klasor JSON'dan gelen ham mutlak yol (/home/runner/work/...) olmamali:
+    # dosya belirtilen yerde yoksa her zaman bu dosyanin yerel klasorunden yukle.
+    from pathlib import Path as _Path
+    _aday = _Path(str(folder or "")) / "instagram_yoneticisi.py"
+    if not _aday.is_file():
+        _aday = _Path(__file__).resolve().parent / "instagram_yoneticisi.py"
+    path = str(_aday)
+    name = "ig_" + re.sub(r"[^A-Za-z0-9]", "_", _aday.parent.name)
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+def _pend_yollarini_coz(pend):
+    """pending kaydindaki ham yollari bu makinenin yerel yollarina cevirir.
+
+    JSON'daki folder/mp4/kapak/module alanlari baska makineden (GitHub Actions
+    /home/runner/work/...) gelebilir; Render'da gecersizdir. Bu yuzden her yol
+    telegram_ajan.py'nin kendi konumu taban alinarak yeniden kurulur:
+    yerel klasor = Path(__file__).resolve().parent, kok = onun iki ustu.
+    Modul dosyalari yerel klasorden, medya dosyalari kok altindaki
+    data/media_tmp/ (veya yerel klasor) altindan cozumlener.
+    """
+    if not pend:
+        return pend
+    from pathlib import Path as _Path
+    _base_dir = _Path(__file__).resolve().parent
+    _root = _base_dir.parent.parent
+
+    def _coz(deger, varsayilan):
+        if deger:
+            _p = _Path(str(deger))
+            # POSIX mutlak yollar (/home/runner/...) Windows'ta is_absolute sanilmaz;
+            # "/" onehi de mutlak sayilir ki basename ile yerel karsiligi bulunsun.
+            if _p.is_absolute() or str(deger).startswith("/"):
+                for _c in (_root / "data" / "media_tmp" / _p.name, _base_dir / _p.name, _root / _p.name):
+                    if _c.is_file():
+                        return str(_c)
+                return str(varsayilan)
+            for _c in (_root / _p, _base_dir / _p):
+                if _c.is_file():
+                    return str(_c)
+            return str(_root / _p)
+        return str(varsayilan)
+
+    cikti = dict(pend)
+    cikti["folder"] = str(_base_dir)
+    for _anahtar, _dosya in (
+            ("instagram_yoneticisi.py", "instagram_yoneticisi.py"),
+            ("instagram_yoneticisi_yolu", "instagram_yoneticisi.py"),
+            ("youtube_yukleyici.py", "youtube_yukleyici.py"),
+            ("youtube_yukleyici_yolu", "youtube_yukleyici.py"),
+            ("tiktok_yukleyici.py", "tiktok_yukleyici.py"),
+            ("tiktok_yukleyici_yolu", "tiktok_yukleyici.py")):
+        if _anahtar in cikti:
+            cikti[_anahtar] = str(_base_dir / _dosya)
+    cikti.setdefault("instagram_yoneticisi_yolu", str(_base_dir / "instagram_yoneticisi.py"))
+    cikti.setdefault("youtube_yukleyici_yolu", str(_base_dir / "youtube_yukleyici.py"))
+    cikti.setdefault("tiktok_yukleyici_yolu", str(_base_dir / "tiktok_yukleyici.py"))
+    _video = _coz(pend.get("video_yolu") or pend.get("mp4"),
+                  _root / "data" / "media_tmp" / "son_bolum.mp4")
+    _kapak = _coz(pend.get("kapak_yolu") or pend.get("kapak"),
+                  _root / "data" / "media_tmp" / "son_kapak.jpg")
+    cikti["mp4"] = _video
+    cikti["video_yolu"] = _video
+    cikti["kapak"] = _kapak
+    cikti["kapak_yolu"] = _kapak
+    return cikti
 
 
 try:
@@ -377,7 +440,8 @@ def izleme_kaydet_ve_gonder(folder, mp4, kapak, seri_adi=None, seri_no=1, bolum_
 def _coklu_platform_yayinla(pend):
     """IG yayini sonrasi YouTube Shorts + TikTok yuklemesi; ozet sozlugu doner (asla hata firlatmaz)."""
     sonuc = {"youtube": {"durum": "atlandi", "neden": "modul yok"}, "tiktok": {"durum": "atlandi", "neden": "modul yok"}}
-    folder = pend.get("folder") or BASE
+    pend = _pend_yollarini_coz(pend or {})
+    folder = pend.get("folder") or BASE  # cozucu folder'i her zaman yerel klasore kurar
     baslik = pend.get("baslik") or "KAYIP FREKANS"
     aciklama = f"{baslik} #Shorts #gerilim #interaktif #twodstudyo"
     for ad, dosya in (("youtube", "youtube_yukleyici.py"), ("tiktok", "tiktok_yukleyici.py")):
@@ -539,7 +603,7 @@ def _onay_kurtar_ve_indir(cfg):
     pend["kapak"] = os.path.abspath(_kapak_yerel) if os.path.exists(_kapak_yerel) else pend.get("kapak")
     pend["durum"] = "bekliyor"
     pend["kurtarma"] = "github_media_tmp"
-    return pend
+    return _pend_yollarini_coz(pend)
 
 
 def publish_pending(cfg):
@@ -547,6 +611,8 @@ def publish_pending(cfg):
     pend = state.get("pending")
     if not pend:
         return None, "Bekleyen video yok."
+    # JSON'daki ham /home/runner/work/... yollari asla dogrudan kullanilmaz:
+    pend = _pend_yollarini_coz(pend)
     igf = _load_ig(pend["folder"])
     r = igf.yayinla_akis(video_dosyasi=pend.get("mp4"), baslik=pend.get("baslik") or "BÖLÜM",
                          seri_no=pend.get("seri_no", 1), bolum_no=pend.get("bolum_no", 1),
@@ -1350,7 +1416,8 @@ def main():
                     send_message(cfg, chat_id,
                                  "Onay alındı, video GitHub'dan çekiliyor ve Instagram + YouTube'a yükleniyor...")
                     _gh_hata = None
-                    if not pend or (pend.get("mp4") and not os.path.exists(str(pend.get("mp4")))):
+                    _pend_yerel = _pend_yollarini_coz(pend) if pend else None
+                    if not _pend_yerel or not os.path.exists(str(_pend_yerel.get("mp4") or "")):
                         try:
                             _kurt = _onay_kurtar_ve_indir(cfg)
                         except Exception as e:
