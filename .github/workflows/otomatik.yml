@@ -51,4 +51,16 @@ jobs:
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
           git add data/replied_comments.json data/onay_bekleyen.json outputs/kayip-frekans/hikaye_durumu.json || true
-          git diff --cached --quiet || git commit -m "otomat: yorum durumu guncelleme" && git push
+          if git diff --cached --quiet; then
+            echo "Kaydedilecek durum degisikligi yok."
+          else
+            git commit -m "otomat: yorum durumu guncelleme"
+            _ok=0
+            for _i in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              if git push origin main; then _ok=1; break; fi
+              echo "push denemesi $_i basarisiz; 2 sn sonra tekrar..."
+              sleep 2
+            done
+            [ "$_ok" = 1 ]
+          fi

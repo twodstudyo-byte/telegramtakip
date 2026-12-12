@@ -110,5 +110,12 @@ jobs:
             echo "Kaydedilecek durum degisikligi yok."
           else
             git commit -m "otomat: gunluk bolum durumu (hikaye_durumu/kartlar/STT)"
-            git push
+            _ok=0
+            for _i in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              if git push origin main; then _ok=1; break; fi
+              echo "push denemesi $_i basarisiz; 2 sn sonra tekrar..."
+              sleep 2
+            done
+            [ "$_ok" = 1 ]
           fi

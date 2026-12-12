@@ -1141,6 +1141,11 @@ def main():
         print("2) Bota bir mesaj gonder, kullanici id'ni ogren (getUpdates).")
         print("3) .env'e TELEGRAM_BOT_TOKEN=... ve TELEGRAM_ADMIN_ID=... ekle.")
         return 2
+    try:
+        tg_call(cfg, "deleteWebhook", {"drop_pending_updates": "false"})
+        print("Telegram webhook temizlendi (drop_pending_updates=False).", flush=True)
+    except Exception as e:
+        print(f"deleteWebhook atlandi: {e}", flush=True)
     me = tg_call(cfg, "getMe").get("result") or {}
     print(f"Telegram ajan hazir: @{me.get('username')} (admin {cfg['admin']})", flush=True)
     threading.Thread(target=comment_loop, daemon=True, name="comment-loop").start()
@@ -1150,7 +1155,10 @@ def main():
             check_pending_expiry(cfg)
             updates = get_updates(cfg, offset, timeout=25)
         except Exception as e:
-            print("poll hata:", e, flush=True)
+            if "409" in str(e) or "Conflict" in str(e):
+                print("Telegram 409 Conflict (baska bot ornegi olabilir); 5 sn bekleniyor...", flush=True)
+            else:
+                print("poll hata:", e, flush=True)
             time.sleep(5)
             continue
         for u in updates:
