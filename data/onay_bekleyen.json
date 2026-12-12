@@ -1,4 +1,15 @@
 {
   "durum": "bos",
-  "son_yayinlanan_bolum": 1
+  "son_yayinlanan_bolum": 1,
+  "pending": {
+    "folder": "/home/runner/work/telegramtakip/telegramtakip/outputs/kayip-frekans",
+    "mp4": "/home/runner/work/telegramtakip/telegramtakip/outputs/kayip-frekans/bolum2_final.mp4",
+    "kapak": "/home/runner/work/telegramtakip/telegramtakip/outputs/kayip-frekans/kapak.jpg",
+    "seri_adi": "KAYIP FREKANS",
+    "seri_no": 1,
+    "bolum_no": 2,
+    "baslik": "ZEYNEP SİLAHINI ÇEKTİ Mİ?",
+    "created_at": "2026-12-12T17:59:45",
+    "expires_at": "2026-12-12T19:59:45"
+  }
 }
