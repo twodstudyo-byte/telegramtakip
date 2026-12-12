@@ -772,6 +772,101 @@ def reels_yayinla(cfg, video_url, kapak_url, caption):
     return pub
 
 
+# ---------------- merkezi cift-yayin kilidi (ascilamaz, en basta) ----------------
+def _kilit_hikaye_yolu():
+    return os.path.join(BASE, "hikaye_durumu.json")
+
+
+def _kilit_gecmis_yolu():
+    _kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(_kok, "data", "yayin_gecmisi.json")
+
+
+def _kilit_son_bolum():
+    import json as _j
+    _son = 0
+    try:
+        _hd = _j.load(open(_kilit_hikaye_yolu(), encoding="utf-8"))
+        for _v in ((_hd.get("series_status") or {}).values()):
+            try:
+                _son = max(_son, int((_v or {}).get("son_yayinlanan_bolum") or 0))
+            except Exception:
+                pass
+        for _p in (_hd.get("published_premieres") or []):
+            if isinstance(_p, dict) and _p.get("bolum") is not None:
+                try:
+                    _son = max(_son, int(_p["bolum"]))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return _son
+
+
+def _kilit_gecmis_oku():
+    import json as _j
+    try:
+        _v = _j.load(open(_kilit_gecmis_yolu(), encoding="utf-8"))
+        return _v if isinstance(_v, list) else []
+    except Exception:
+        return []
+
+
+def _kilit_kontrol(video_dosyasi=None, baslik="", bolum_no=None):
+    """Bolum hikayede yayinlanmis veya son 24 saatte ayni platformda yuklenmisse kilit sozlugu doner."""
+    import re as _re
+    from datetime import datetime as _dt, timezone as _tz
+    _ep = 0
+    try:
+        _ep = int(bolum_no or 0)
+    except Exception:
+        _ep = 0
+    if not _ep:
+        for _m in (os.path.basename(str(video_dosyasi or "")), str(baslik or "")):
+            _mm = _re.search(r"(?i)bolum[-_ ]?(\d+)", _m) or _re.search(r"(?i)bölüm\s*(\d+)", _m)
+            if _mm:
+                _ep = int(_mm.group(1))
+                break
+    _son = _kilit_son_bolum()
+    if _ep and _son and _ep <= _son:
+        return {"durum": "kilitli", "dry_run": False,
+                "neden": f"Zaten yayinlandi - kilitli (bolum {_ep} <= son_yayinlanan_bolum {_son})",
+                "bolum_no": _ep}
+    _now = _dt.now(_tz.utc)
+    _bn = " ".join(str(baslik or "").lower().split())
+    for _e in _kilit_gecmis_oku():
+        if not isinstance(_e, dict) or str(_e.get("platform") or "") != "instagram":
+            continue
+        try:
+            _t = _dt.fromisoformat(str(_e.get("yukleme_at") or "").replace("Z", "+00:00"))
+            if _t.tzinfo is None:
+                _t = _t.replace(tzinfo=_tz.utc)
+        except Exception:
+            continue
+        if (_now - _t).total_seconds() > 24 * 3600:
+            continue
+        if (_ep and _e.get("bolum_no") is not None and int(_e["bolum_no"]) == _ep) or \
+                (_bn and " ".join(str(_e.get("baslik") or "").lower().split()) == _bn):
+            return {"durum": "kilitli", "dry_run": False,
+                    "neden": f"Zaten yayinlandi - kilitli (son 24 saatte yuklendi: {_e.get('baslik') or _ep})",
+                    "bolum_no": _ep}
+    return None
+
+
+def _kilit_gecmise_yaz(baslik, bolum_no, media_id):
+    import json as _j
+    from datetime import datetime as _dt, timezone as _tz
+    try:
+        _yol = _kilit_gecmis_yolu()
+        os.makedirs(os.path.dirname(_yol), exist_ok=True)
+        _liste = _kilit_gecmis_oku()
+        _liste.append({"platform": "instagram", "bolum_no": int(bolum_no or 0), "baslik": str(baslik or ""),
+                       "media_id": media_id, "yukleme_at": _dt.now(_tz.utc).isoformat()})
+        _j.dump(_liste, open(_yol, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 def yayinla_akis(video_dosyasi=None, video_url=None, baslik="GELECEKTEN ANONS MU?",
                 seri_no=1, bolum_no=1, kaynak=None, caption=None, kuru_calistir=False, seri_adi=None,
                 kapak_dosyasi=None):
@@ -780,6 +875,10 @@ def yayinla_akis(video_dosyasi=None, video_url=None, baslik="GELECEKTEN ANONS MU
     Token yoksa kuru calisma: kapak URL uretilir, payload (tokensiz) basilip donulur.
     kapak_dosyasi verilirse o ozel kapak kullanilir (kapak_olustur atlanir).
     """
+    _kilit = _kilit_kontrol(video_dosyasi, baslik, bolum_no)
+    if _kilit:
+        print(f"Zaten yayinlandi - kilitli: {_kilit['neden']}", flush=True)
+        return _kilit
     env = load_env()
     cfg = ig_config(env)
     state = load_state()
@@ -807,6 +906,7 @@ def yayinla_akis(video_dosyasi=None, video_url=None, baslik="GELECEKTEN ANONS MU
         print("KURU CALISMA: gercek yayin yapilmadi (token yok veya --kuru-calistir).")
         return {"dry_run": True, "payload": payload, "kapak": kapak}
     pub = reels_yayinla(cfg, video_url, kapak_url, caption)
+    _kilit_gecmise_yaz(baslik, bolum_no, (pub or {}).get("id"))
     return {"dry_run": False, "payload": payload, "kapak": kapak, "yayin": pub}
 
 

@@ -5,9 +5,110 @@ Anahtarlar eksikse {"durum": "atlandi"} doner; asla istisna firlatmaz.
 Gerekli env: YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN
 (Token alma: python scripts/youtube_token_al.py)
 """
+import json
 import os
+import re
+from datetime import datetime, timezone
 
 ETIKETLER = ["Shorts", "gerilim", "interaktif", "twodstudyo"]
+
+
+# ---------------- merkezi cift-yayin kilidi (ascilamaz, en basta) ----------------
+def _hikaye_yolu():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "hikaye_durumu.json")
+
+
+def _yayin_gecmisi_yolu():
+    _kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(_kok, "data", "yayin_gecmisi.json")
+
+
+def _son_yayinlanan_bolum():
+    _son = 0
+    try:
+        _hd = json.load(open(_hikaye_yolu(), encoding="utf-8"))
+        for _v in ((_hd.get("series_status") or {}).values()):
+            try:
+                _son = max(_son, int((_v or {}).get("son_yayinlanan_bolum") or 0))
+            except Exception:
+                pass
+        for _p in (_hd.get("published_premieres") or []):
+            if isinstance(_p, dict) and _p.get("bolum") is not None:
+                try:
+                    _son = max(_son, int(_p["bolum"]))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return _son
+
+
+def _gecmis_oku():
+    try:
+        _v = json.load(open(_yayin_gecmisi_yolu(), encoding="utf-8"))
+        return _v if isinstance(_v, list) else []
+    except Exception:
+        return []
+
+
+def _bolum_no_bul(video_path, baslik, aciklama, bolum_no):
+    if bolum_no:
+        try:
+            return int(bolum_no)
+        except Exception:
+            pass
+    for _metin in (os.path.basename(str(video_path or "")), str(baslik or ""), str(aciklama or "")):
+        _m = re.search(r"(?i)bolum[-_ ]?(\d+)", _metin) or re.search(r"(?i)bölüm\s*(\d+)", _metin)
+        if _m:
+            return int(_m.group(1))
+    return 0
+
+
+def _kilit_kontrol(video_path=None, baslik="", aciklama="", bolum_no=None):
+    """Yayinlanmis bolum tekrar yuklenemez: kilitliyse neden sozlugu, degilse None.
+
+    1) bolum_no <= hikaye son_yayinlanan_bolum ise kesin kilit.
+    2) Ayni platformda ayni bolum/baslik son 24 saatte yuklendiyse kilit.
+    API'ye hic istek atmadan, fonksiyonun en basinda calisir.
+    """
+    _ep = _bolum_no_bul(video_path, baslik, aciklama, bolum_no)
+    _son = _son_yayinlanan_bolum()
+    if _ep and _son and _ep <= _son:
+        return {"durum": "kilitli",
+                "neden": f"Zaten yayinlandi - kilitli (bolum {_ep} <= son_yayinlanan_bolum {_son})",
+                "bolum_no": _ep}
+    _now = datetime.now(timezone.utc)
+    _baslik_norm = " ".join(str(baslik or "").lower().split())
+    for _e in _gecmis_oku():
+        if not isinstance(_e, dict) or str(_e.get("platform") or "") != "youtube":
+            continue
+        try:
+            _t = datetime.fromisoformat(str(_e.get("yukleme_at") or "").replace("Z", "+00:00"))
+            if _t.tzinfo is None:
+                _t = _t.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        if (_now - _t).total_seconds() > 24 * 3600:
+            continue
+        _ayni_bolum = _ep and _e.get("bolum_no") is not None and int(_e["bolum_no"]) == _ep
+        _ayni_baslik = _baslik_norm and " ".join(str(_e.get("baslik") or "").lower().split()) == _baslik_norm
+        if _ayni_bolum or _ayni_baslik:
+            return {"durum": "kilitli",
+                    "neden": f"Zaten yayinlandi - kilitli (son 24 saatte yuklendi: {_e.get('baslik') or _ep})",
+                    "bolum_no": _ep}
+    return None
+
+
+def _gecmise_yaz(baslik, bolum_no, video_id):
+    try:
+        _yol = _yayin_gecmisi_yolu()
+        os.makedirs(os.path.dirname(_yol), exist_ok=True)
+        _liste = _gecmis_oku()
+        _liste.append({"platform": "youtube", "bolum_no": int(bolum_no or 0), "baslik": str(baslik or ""),
+                       "video_id": video_id, "yukleme_at": datetime.now(timezone.utc).isoformat()})
+        json.dump(_liste, open(_yol, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    except Exception:
+        pass
 
 
 def _env_oku():
@@ -29,8 +130,17 @@ def _env_oku():
     return env
 
 
-def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public"):
-    """Videoyu Shorts olarak yukler. Donus: {"durum": "yuklendi"|"atlandi"|"hata", ...} (asla raise etmez)."""
+def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public", bolum_no=None):
+    """Videoyu Shorts olarak yukler. Donus: {"durum": "yuklendi"|"atlandi"|"hata"|"kilitli", ...} (asla raise etmez).
+
+    Merkezi cift-yayin kilidi EN BASTA calisir: bolum hikayede yayinlanmis
+    (bolum_no <= son_yayinlanan_bolum) veya ayni baslik/bolum son 24 saatte
+    yuklenmisse API'ye hic istek atmadan {"durum": "kilitli"} doner.
+    """
+    _kilit = _kilit_kontrol(video_path, baslik, aciklama, bolum_no)
+    if _kilit:
+        print(f"Zaten yayinlandi - kilitli: {_kilit['neden']}", flush=True)
+        return _kilit
     env = _env_oku()
     cid = (env.get("YOUTUBE_CLIENT_ID") or "").strip()
     csec = (env.get("YOUTUBE_CLIENT_SECRET") or "").strip()
@@ -73,6 +183,7 @@ def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public"):
             done = resp is not None
         vid = (resp or {}).get("id", "")
         print(f"youtube_yukleyici OK: {vid}")
+        _gecmise_yaz(baslik, _bolum_no_bul(video_path, baslik, aciklama, bolum_no), vid)
         return {"durum": "yuklendi", "video_id": vid, "url": f"https://youtu.be/{vid}" if vid else ""}
     except Exception as e:
         return {"durum": "hata", "hata": f"{type(e).__name__}: {str(e)[:300]}"}

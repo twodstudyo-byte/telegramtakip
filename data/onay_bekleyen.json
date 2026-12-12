@@ -1,20 +1,4 @@
 {
-  "durum": "yayinlandi",
-  "son_yayin": {
-    "durum": "yayinlandi",
-    "bolum_no": 1,
-    "media_id": "18103140932389383",
-    "media_ids": [
-      "18103140932389383",
-      "17921078139540388",
-      "17998332639116150"
-    ],
-    "platformlar": [
-      "instagram",
-      "youtube"
-    ],
-    "video_id_youtube": "Tm35E9r6vYE",
-    "baslik": "GELECEKTEN ANONS MU?",
-    "yayin_at": "2026-12-12T17:18:57"
-  }
+  "durum": "bos",
+  "son_yayinlanan_bolum": 1
 }

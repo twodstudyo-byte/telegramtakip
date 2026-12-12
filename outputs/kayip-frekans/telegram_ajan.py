@@ -1337,14 +1337,21 @@ def main():
         print("3) .env'e TELEGRAM_BOT_TOKEN=... ve TELEGRAM_ADMIN_ID=... ekle.")
         return 2
     try:
-        tg_call(cfg, "deleteWebhook", {"drop_pending_updates": "false"})
-        print("Telegram webhook temizlendi (drop_pending_updates=False).", flush=True)
+        tg_call(cfg, "deleteWebhook", {"drop_pending_updates": "true"})
+        print("Telegram webhook temizlendi (drop_pending_updates=True).", flush=True)
     except Exception as e:
         print(f"deleteWebhook atlandi: {e}", flush=True)
     me = tg_call(cfg, "getMe").get("result") or {}
     print(f"Telegram ajan hazir: @{me.get('username')} (admin {cfg['admin']})", flush=True)
     threading.Thread(target=comment_loop, daemon=True, name="comment-loop").start()
-    offset = 0
+    # Ilk acilista eski bekleyen update'leri islemeden temizle (offset=-1: son update'i al ve isaretle)
+    try:
+        _eski = get_updates(cfg, -1, timeout=0)
+        offset = (int(_eski[-1].get("update_id", -1)) + 1) if _eski else 0
+        print(f"Baslangicta eski Telegram update'leri temizlendi (offset={offset}).", flush=True)
+    except Exception as e:
+        print(f"Baslangic update temizligi atlandi: {e}", flush=True)
+        offset = 0
     while True:
         try:
             check_pending_expiry(cfg)
