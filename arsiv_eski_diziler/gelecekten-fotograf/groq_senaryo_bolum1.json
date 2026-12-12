@@ -1,0 +1,50 @@
+[
+ {
+  "speaker": "dis_ses",
+  "shot": 0,
+  "text": "Gece 03:03'tü. Telefonum titredi. Bir fotoğraf geldi. Fotoğrafta ben uyuyordum. Yatağımda. Bu gece. Az önce.",
+  "tts": "[whispers] Gece 03:03'tü... Telefonum titredi. Bir fotoğraf geldi... Fotoğrafta BEN uyuyordum. Yatağımda. Bu gece. ... Az ÖNCE.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 1,
+  "text": "Bu fotoğrafı kim çekti? Kapı kilitliydi. Perdeler kapalıydı. Bu açı tam yatağımın karşısı. Kimse yoktu.",
+  "tts": "[gasps] Bu fotoğrafı KİM çekti? Kapı KİLİTLİYDİ. Perdeler kapalıydı. Bu açı TAM yatağımın karşısı. ... KİMSE yoktu.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 2,
+  "text": "Dur. Bir fotoğraf daha geldi. Ama bu sefer fotoğraftaki ben kameraya bakıyor. Gözleri sonuna kadar açık.",
+  "tts": "[whispers] Dur... Bir fotoğraf DAHA geldi. Ama bu sefer fotoğraftaki ben KAMERAYA bakıyor. Gözleri sonuna kadar AÇIK.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 3,
+  "text": "Az önce gözleri kapalıydı! Fotoğraftaki ben kıpırdadı! Başını kaldırdı! Bana bakıyor!",
+  "tts": "[gasps] Az önce gözleri KAPALIYDI! Fotoğraftaki ben KIPIRDADI! Başını KALDIRDI! BANA BAKIYOR!",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "bilinmeyen",
+  "shot": 4,
+  "text": "O fotoğrafı üç dakika sonra sen çekeceksin. Çekmezsen odandaki şey kalkacak. Çekersen ben kurtulacağım.",
+  "tts": "[whispers] O fotoğrafı üç dakika sonra SEN çekeceksin. Çekmezsen odandaki ŞEY kalkacak. ... Çekersen BEN kurtulacağım.",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "dis_ses",
+  "shot": 5,
+  "text": "Yeni fotoğraf yükleniyor! Fotoğrafa bakıyor musun, yoksa telefonu kırıp kaçıyor musun? Yorumlara yaz!",
+  "tts": "[gasps] Yeni fotoğraf YÜKLENİYOR! Fotoğrafa bakıyor musun, yoksa telefonu KIRIP kaçıyor musun? ... Yorumlara YAZ!",
+  "stab": 0.22,
+  "speed": 1.2
+ }
+]

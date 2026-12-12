@@ -1,0 +1,50 @@
+[
+ {
+  "speaker": "dis_ses",
+  "shot": 0,
+  "text": "Gece 03:41'ti. Banyo aynasına baktım. Yansımam bana bakmıyordu.",
+  "tts": "[whispers] Gece 03:41'ti... Banyo aynasına baktım... YANSIMAM BANA BAKMIYORDU.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 1,
+  "text": "Bu... bu yansımam değil! Gülümsüyor. Ama ben gülümsemiyorum!",
+  "tts": "[gasps] Bu... bu yansımam DEĞİL! Gülümsüyor! AMA BEN GÜLÜMSEMİYORUM!",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 2,
+  "text": "Aynadaki yazıya bak! Buğunun üstüne adımı yazmış.",
+  "tts": "[whispers] Aynadaki yazıya bak... Buğunun üstüne ADIMI YAZMIŞ.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 3,
+  "text": "Dur... Aynanın içinden bir nefes sesi geliyor!",
+  "tts": "[gasps] Dur... Aynanın İÇİNDEN bir nefes sesi GELİYOR!",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "bilinmeyen",
+  "shot": 4,
+  "text": "O aynaya üç gece önce baktın. Yansıman artık dışarıda. İçeri girerse sen kaybolacaksın!",
+  "tts": "[whispers] O aynaya üç gece önce baktın... Yansıman artık DIŞARIDA... İçeri girerse SEN KAYBOLACAKSIN!",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "dis_ses",
+  "shot": 5,
+  "text": "Ayna çatlıyor! Saniyelerin var! Yorumlara A mı B mi yazıyorsun?!",
+  "tts": "[gasps] Ayna ÇATLIYOR! SANİYELERİN VAR! Yorumlara A MI B Mİ YAZIYORSUN?!",
+  "stab": 0.22,
+  "speed": 1.2
+ }
+]

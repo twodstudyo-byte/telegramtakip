@@ -1,0 +1,38 @@
+{
+ "mert": {
+  "id": "fg8pljYEn5ahwjyOQaro",
+  "name": "Mustafa Silici - Voice Actor",
+  "labels": {
+   "use_case": "narrative_story",
+   "language": "tr",
+   "gender": "male",
+   "descriptive": "professional",
+   "accent": "istanbul",
+   "age": "middle_aged"
+  }
+ },
+ "dis_ses": {
+  "id": "7VqWGAWwo2HMrylfKrcm",
+  "name": "Fatih Yıldırım - Deep, Clear and Rich",
+  "labels": {
+   "use_case": "social_media",
+   "language": "tr",
+   "gender": "male",
+   "descriptive": "casual",
+   "accent": "istanbul",
+   "age": "middle_aged"
+  }
+ },
+ "bilinmeyen": {
+  "id": "DpEiQMnL9WxMsymCsjPY",
+  "name": "Emrullah Uzun - Storyteller",
+  "labels": {
+   "use_case": "narrative_story",
+   "language": "tr",
+   "gender": "male",
+   "descriptive": "calm",
+   "accent": "istanbul",
+   "age": "middle_aged"
+  }
+ }
+}

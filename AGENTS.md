@@ -26,7 +26,7 @@
   Yorumlara yaz!"). Seslendirmede "A mı B mi" kullanılmaz. Görsel A/B kartları son
   saniyelerde, karakterin/yüzün üzerine binmeden, altyazı gizliyken gösterilir.
 - Konular/formüller başka sayfalardan kopyalanmaz; üretim tekniği özgündür.
-- Diziler "Seri 1/2" diye anılmaz: her dizinin adı vardır (örn. "03:14 İsimsiz Kutu"),
+- Diziler "Seri 1/2" diye anılmaz: her dizinin adı vardır (örn. "KAYIP FREKANS"),
   klasör/başlık/rozet/raporlama bu adı kullanır ("DİZİ ADI • BÖLÜM N").
 - Dinamik ilerleyiş: sıradaki bölüm numarası ve adı sabit değildir;
   `hikaye_durumu.json`'dan çözülür (son yayınlanan + 1). Yayın sıfırlanması/oylar
@@ -93,7 +93,7 @@
 - GitHub Actions: yorum hattı her 30 dk (`otomatik.yml`); günlük bölüm her akşam
   **20:00 TR** (cron 17:00 UTC) ve manuel `Run workflow` (`gunluk-bolum.yml`).
   İkisi de sabit bölüm almaz; sıradaki bölüm durum dosyasından üretilir,
-  MP4/Rapor artefaktı yüklenir, durum repoya commitlenir.
+  MP4/Rapor artefaktı yüklenir, durum repoya commitlenir. Eski diziler `arsiv_eski_diziler/` altında arşivlidir; aktif dizi `outputs/kayip-frekans/` (KAYIP FREKANS).
 - Yeni video önce Telegram onayı: mp4 + kapak admin'e (`@ayasi2bot`,
   `TELEGRAM_ADMIN_ID`) gönderilir ("Onaylıyor musun, yoksa değiştireyim mi?").
   "Onayla/Yayınla" → yayın; düzeltme isteği → yeni sürüm; **2 saat yanıtsızsa otomatik yayın**.

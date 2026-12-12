@@ -12,8 +12,8 @@ import threading
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_BOLUM1 = os.path.join(_HERE, "outputs", "bolum-1")
-sys.path.insert(0, _BOLUM1)
+_AKTIF_DIZI = os.path.join(_HERE, "outputs", "kayip-frekans")
+sys.path.insert(0, _AKTIF_DIZI)
 
 
 def _agent_loop():

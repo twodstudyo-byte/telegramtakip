@@ -1,0 +1,78 @@
+{
+ "total": 50.744,
+ "fps_hint": 60,
+ "items": [
+  {
+   "i": 0,
+   "speaker": "dis_ses",
+   "shot": 0,
+   "text": "Saat gece üçü üç geçiyordu. Telefonum titredi, bilinmeyen bir numaradan fotoğraf geldi. Fotoğraftaki bendim... Kendi yatağımda uyuyordum. Hem de tam şu an!",
+   "wav": "dis_ses-01-348fba98.wav",
+   "start": 0.3,
+   "dur": 9.803,
+   "pre": 0.45
+  },
+  {
+   "i": 1,
+   "speaker": "mert",
+   "shot": 1,
+   "text": "Bu fotoğrafı kim çekti?! Kapı kilitli, perdeler sıkıca kapalı! Bu açı tam yatağımın karşısı... Ama odada benden başka kimse yok!",
+   "wav": "mert-01-651be023.wav",
+   "start": 10.653,
+   "dur": 7.16,
+   "pre": 0.45
+  },
+  {
+   "i": 2,
+   "speaker": "mert",
+   "shot": 2,
+   "text": "Dur... Bir fotoğraf daha geldi! Ama bu sefer fotoğraftaki ben uyumuyor! Gözlerini sonuna kadar açmış, doğrudan kameraya bakıyor!",
+   "wav": "mert-02-d4e94be3.wav",
+   "start": 18.313,
+   "dur": 7.722,
+   "pre": 0.45
+  },
+  {
+   "i": 3,
+   "speaker": "mert",
+   "shot": 3,
+   "text": "Az önce gözleri kapalıydı! Bu canlı bir yayın gibi... Fotoğraftaki ben başını kaldırdı! Şu an bana bakıyor!",
+   "wav": "mert-03-22caa41b.wav",
+   "start": 26.635,
+   "dur": 5.603,
+   "pre": 0.45
+  },
+  {
+   "i": 4,
+   "speaker": "bilinmeyen",
+   "shot": 4,
+   "text": "Çığlık atma. O fotoğrafı üç dakika sonra sen çekeceksin. Eğer çekmezsen dolabın içindeki şey uyanacak. Çekersen ikimiz de kurtulacağız!",
+   "wav": "bilinmeyen-01-d0a2f465.wav",
+   "start": 33.138,
+   "dur": 8.778,
+   "pre": 0.45
+  },
+  {
+   "i": 5,
+   "speaker": "dis_ses",
+   "shot": 5,
+   "text": "Üçüncü fotoğraf yükleniyor! Ekrana bakıp gerçeği görüyor musun, yoksa telefonu kırıp odadan kaçıyor musun? Kararını yorumlara yaz!",
+   "wav": "dis_ses-02-b304441f.wav",
+   "start": 42.466,
+   "dur": 7.678,
+   "pre": 0.45
+  }
+ ],
+ "events": {
+  "thunder": [
+   0.2,
+   10.503
+  ],
+  "tick_start": 26.285,
+  "buzz": 32.338,
+  "ping": 32.888,
+  "door_handle": 42.166,
+  "freeze": 42.316,
+  "drone_start": 18.313
+ }
+}

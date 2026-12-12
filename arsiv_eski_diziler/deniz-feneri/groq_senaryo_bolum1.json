@@ -1,0 +1,50 @@
+[
+ {
+  "speaker": "dis_ses",
+  "shot": 0,
+  "text": "Gece 04:44. Deniz feneri bekçisisiniz. Sis çanı sustu. Ve deniz tamamen sustu.",
+  "tts": "[whispers] Gece 04:44. ... Deniz feneri bekçisisiniz. ... Sis çanı sustu. ... Ve deniz TAMAMEN sustu.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 1,
+  "text": "Bu sessizlik doğru değil. Deniz nefes alır. Her gece alır. Bu gece almıyor.",
+  "tts": "[gasps] Bu sessizlik DOĞRU DEĞİL. ... Deniz nefes alır. ... Her gece alır. ... Bu gece ALMIYOR.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 2,
+  "text": "Torunum telsizden bağırıyor: 'Dede, ışığı kapatma!' Ama fenerin ışığı kendiliğinden sönüyor.",
+  "tts": "Torunum telsizden BAĞIRIYOR: 'Dede, IŞIĞI KAPATMA!' ... Ama fenerin ışığı KENDİLİĞİNDEN sönüyor.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 3,
+  "text": "Dur. Sisın içinde bir gemi var. Ama geminin ışıkları bize dönük. Hepsi bize bakıyor.",
+  "tts": "[whispers] Dur. ... Sisın içinde bir gemi var. ... Ama geminin ışıkları BİZE dönük. ... Hepsi bize BAKIYOR.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "bilinmeyen",
+  "shot": 4,
+  "text": "Dede, sakın aşağı inme. Merdivenin altında biri var. Sesi senin sesin.",
+  "tts": "Dede, SAKIN aşağı inme. ... Merdivenin altında biri var. ... Sesi SENİN sesin.",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "dis_ses",
+  "shot": 5,
+  "text": "Merdiven gıcırdıyor! Aşağı iniyor musunuz, yoksa ışığı yakıp bekliyor musunuz? Yorumlara yaz!",
+  "tts": "[gasps] Merdiven gıcırdıyor! ... Aşağı iniyor musunuz, yoksa IŞIĞI YAKIP BEKLİYOR MUSUNUZ? ... Yorumlara yaz!",
+  "stab": 0.22,
+  "speed": 1.2
+ }
+]

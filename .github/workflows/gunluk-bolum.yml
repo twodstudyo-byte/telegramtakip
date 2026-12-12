@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       seri_adi:
-        description: "Dizi adi (rozet; bos birakilirsa 03:14 varsayilan)"
+        description: "Dizi adi (rozet; bos birakilirsa KAYIP FREKANS varsayilan)"
         required: false
-        default: "03:14 İSİMSİZ KUTU"
+        default: "KAYIP FREKANS"
       mod:
         description: "onay = Telegram onizleme beklet, yayinla = dogrudan yayinla"
         required: true
@@ -59,11 +59,11 @@ jobs:
       - name: FFmpeg + bagimliliklar
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-          pip install -r outputs/bolum-1/requirements.txt
+          pip install -r outputs/kayip-frekans/requirements.txt
       - name: Siradaki bolumu uret (hikaye_durumu.json -> Telegram onizleme)
         run: |
           SERI="${{ inputs.seri_adi }}"
-          [ -z "$SERI" ] && SERI="03:14 İSİMSİZ KUTU"
+          [ -z "$SERI" ] && SERI="KAYIP FREKANS"
           BASLIK="${{ inputs.baslik }}"
           MODE="${{ inputs.mod }}"
           [ -z "$MODE" ] && MODE="onay"
@@ -74,20 +74,20 @@ jobs:
           else
             ARGS+=(--telegram-onay)
           fi
-          echo "Calistiriliyor: python outputs/bolum-1/auto_producer.py ${ARGS[*]}"
-          python outputs/bolum-1/auto_producer.py "${ARGS[@]}"
+          echo "Calistiriliyor: python outputs/kayip-frekans/auto_producer.py ${ARGS[*]}"
+          python outputs/kayip-frekans/auto_producer.py "${ARGS[@]}"
       - name: Artefaktlar (mp4/kapak/STT raporu/senaryo)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bolum-${{ github.run_number }}
           path: |
-            outputs/bolum-1/bolum*_final.mp4
-            outputs/bolum-1/kapak.jpg
-            outputs/bolum-1/stt_raporu.json
-            outputs/bolum-1/son_uretim.json
-            outputs/bolum-1/kartlar.json
-            outputs/bolum-1/groq_senaryo_bolum*.json
+            outputs/kayip-frekans/bolum*_final.mp4
+            outputs/kayip-frekans/kapak.jpg
+            outputs/kayip-frekans/stt_raporu.json
+            outputs/kayip-frekans/son_uretim.json
+            outputs/kayip-frekans/kartlar.json
+            outputs/kayip-frekans/groq_senaryo_bolum*.json
           retention-days: 30
           if-no-files-found: warn
       - name: Durumu kaydet
@@ -95,8 +95,8 @@ jobs:
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
-          git add data/replied_comments.json outputs/bolum-1/assets/bg/ outputs/bolum-1/assets/portraits/ 2>/dev/null || true
-          git add outputs/bolum-1/hikaye_durumu.json outputs/bolum-1/kartlar.json outputs/bolum-1/stt_raporu.json outputs/bolum-1/son_uretim.json outputs/bolum-1/groq_senaryo_bolum*.json || true
+          git add data/replied_comments.json outputs/kayip-frekans/assets/sahne/ 2>/dev/null || true
+          git add outputs/kayip-frekans/hikaye_durumu.json outputs/kayip-frekans/kartlar.json outputs/kayip-frekans/stt_raporu.json outputs/kayip-frekans/son_uretim.json outputs/kayip-frekans/groq_senaryo_bolum*.json || true
           if git diff --cached --quiet; then
             echo "Kaydedilecek durum degisikligi yok."
           else

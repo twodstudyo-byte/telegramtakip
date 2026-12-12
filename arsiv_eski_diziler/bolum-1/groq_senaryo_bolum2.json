@@ -1,0 +1,50 @@
+[
+ {
+  "speaker": "dis_ses",
+  "shot": 0,
+  "text": "Kutuyu açtınız. Ve bu büyük bir hataydı. Kutunun içinden telefonunuz çaldı. Ekranda kendi numaranız vardı.",
+  "tts": "[gasps] Kutuyu AÇTINIZ... Ve bu BÜYÜK bir hataydı... Kutunun içinden telefonunuz çaldı... Ekranda... KENDİ numaranız vardı!",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 1,
+  "text": "Telefonu açtım. Diğer uçta ben vardım. On yıl sonraki ben. Bana dedi ki: Kapıyı kilitlemeyi unutma.",
+  "tts": "Telefonu açtım... Diğer uçta BEN vardım... On yıl sonraki ben... [whispers] Bana dedi ki: Kapıyı kilitlemeyi UNUTMA.",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 2,
+  "text": "Notun arkasını çevirdim. Arkada yeni bir satır vardı, kendi el yazımla: Arkana bakma.",
+  "tts": "Notun arkasını çevirdim... Arkada YENİ bir satır vardı... Kendi el yazımla: [whispers] Arkana BAKMA...",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "mert",
+  "shot": 3,
+  "text": "Dur. Kapıyı kilitledim ama kapının altından bir gölge geçti. O gölge insan silueti değildi.",
+  "tts": "[gasps] DUR... Kapıyı kilitledim ama kapının altından bir GÖLGE geçti... O gölge, İNSAN silueti değildi!",
+  "stab": 0.22,
+  "speed": 1.2
+ },
+ {
+  "speaker": "bilinmeyen",
+  "shot": 4,
+  "text": "Arkana bakma. Baktığın an onu görürsün. Görürsen yerini alır. Gözünü kapat ve bekle.",
+  "tts": "[whispers] Arkana bakma... Baktığın AN onu görürsün... Görürsen YERİNİ alır... Gözünü kapat ve BEKLE.",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "dis_ses",
+  "shot": 5,
+  "text": "Kapı kolu dönüyor! Arkana bakıyor musunuz, yoksa gözünüzü kapatıp bekliyor musunuz? Yorumlara yaz!",
+  "tts": "[gasps] Kapı kolu DÖNÜYOR! Arkana bakıyor musunuz... Yoksa gözünüzü kapatıp BEKLİYOR musunuz? Yorumlara YAZ!",
+  "stab": 0.22,
+  "speed": 1.2
+ }
+]

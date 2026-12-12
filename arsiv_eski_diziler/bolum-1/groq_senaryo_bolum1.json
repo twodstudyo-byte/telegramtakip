@@ -1,0 +1,50 @@
+[
+ {
+  "speaker": "dis_ses",
+  "shot": 0,
+  "text": "Gece 03:14... Kapında kendi el yazınla yazılmış bir not bulsan ne yaparsın?",
+  "tts": "[whispers] Gece ...03:14... ... Kapında ... kendi el yazınla ... yazılmış ... bir not bulsan ... [gasps] NE YAPARSIIN?",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "mert",
+  "shot": 1,
+  "text": "Bu... bu benim el yazım! Ama ben bunu hiç yazmadım!",
+  "tts": "[gasps] Bu... ... bu BENIM el yazım! ... Ama ben ... bunu ... HIÇ YAZMADIM!",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "mert",
+  "shot": 2,
+  "text": "Notta 'Sakın ışığı açma, seni izliyorlar' yazıyor!",
+  "tts": "[whispers] Notta ... [gasps] 'Sakın ... IŞIĞI AÇMA... ... seni ... izliyorlar' ... yazıyor!",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "mert",
+  "shot": 3,
+  "text": "İçinde canlı bir şey var! Kıpırdıyor!",
+  "tts": "[gasps] İçinde ... CANLI ... bir şey var! ... [whispers] Kıpır ... dıyor!",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "bilinmeyen",
+  "shot": 4,
+  "text": "O kutu 10 yıl sonraki senden geldi. Açarsan her şey değişecek... Açmazsan, kapıdakiler içeri girecek!",
+  "tts": "[whispers] O kutu ... 10 yıl ... sonraki senden geldi. ... [gasps] Açarsan ... HER ŞEY DEĞİŞECEK... ... Açmazsan... ... kapıdakiler ... İÇERİ GİRECEK!",
+  "stab": 0.22,
+  "speed": 1.15
+ },
+ {
+  "speaker": "dis_ses",
+  "shot": 5,
+  "text": "Kapı kolu iniyor! Saniyelerin var! Yorumlara A mı B mi yazıyorsun?!",
+  "tts": "[gasps] Kapı kolu ... İNİYOR! ... [whispers] Saniyelerin var! ... Yorumlara ... A mı ... B mi ... YAZIYORUSUN?!",
+  "stab": 0.22,
+  "speed": 1.15
+ }
+]

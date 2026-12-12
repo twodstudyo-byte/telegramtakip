@@ -34,14 +34,13 @@ jobs:
         with:
           python-version: "3.12"
       - name: Bagimliliklar
-        run: pip install -r outputs/bolum-1/requirements.txt
+        run: pip install -r outputs/kayip-frekans/requirements.txt
       - name: Yorumlari tara ve yanitla (hub + Aynadaki)
         run: |
-          python outputs/bolum-1/comment_worker.py --canli --yanitla
-          python outputs/aynadaki-yabanci/comment_worker.py --canli --yanitla
+          python outputs/kayip-frekans/comment_worker.py --canli --yanitla
       - name: Durumu kaydet
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
-          git add data/replied_comments.json outputs/bolum-1/hikaye_durumu.json outputs/aynadaki-yabanci/hikaye_durumu.json outputs/gelecekten-fotograf/hikaye_durumu.json outputs/emanet-dolabi/hikaye_durumu.json outputs/deniz-feneri/hikaye_durumu.json || true
+          git add data/replied_comments.json outputs/kayip-frekans/hikaye_durumu.json || true
           git diff --cached --quiet || git commit -m "otomat: yorum durumu guncelleme" && git push

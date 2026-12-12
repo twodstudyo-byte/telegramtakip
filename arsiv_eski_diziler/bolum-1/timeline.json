@@ -1,0 +1,78 @@
+{
+ "total": 46.675,
+ "fps_hint": 60,
+ "items": [
+  {
+   "i": 0,
+   "speaker": "dis_ses",
+   "shot": 0,
+   "text": "Kutuyu açtınız. Ve bu büyük bir hataydı. Kutunun içinden telefonunuz çaldı. Ekranda kendi numaranız vardı.",
+   "wav": "dis_ses-01-8aaa05c8.wav",
+   "start": 0.25,
+   "dur": 8.991,
+   "pre": 0.45
+  },
+  {
+   "i": 1,
+   "speaker": "mert",
+   "shot": 1,
+   "text": "Telefonu açtım. Diğer uçta ben vardım. On yıl sonraki ben. Bana dedi ki: Kapıyı kilitlemeyi unutma.",
+   "wav": "mert-01-dd887af9.wav",
+   "start": 9.691,
+   "dur": 7.037,
+   "pre": 0.45
+  },
+  {
+   "i": 2,
+   "speaker": "mert",
+   "shot": 2,
+   "text": "Notun arkasını çevirdim. Arkada yeni bir satır vardı, kendi el yazımla: Arkana bakma.",
+   "wav": "mert-02-67a6ace6.wav",
+   "start": 17.128,
+   "dur": 5.926,
+   "pre": 0.45
+  },
+  {
+   "i": 3,
+   "speaker": "mert",
+   "shot": 3,
+   "text": "Dur. Kapıyı kilitledim ama kapının altından bir gölge geçti. O gölge insan silueti değildi.",
+   "wav": "mert-03-5206554c.wav",
+   "start": 23.554,
+   "dur": 7.268,
+   "pre": 0.45
+  },
+  {
+   "i": 4,
+   "speaker": "bilinmeyen",
+   "shot": 4,
+   "text": "Arkana bakma. Baktığın an onu görürsün. Görürsen yerini alır. Gözünü kapat ve bekle.",
+   "wav": "bilinmeyen-01-8057783e.wav",
+   "start": 31.622,
+   "dur": 6.353,
+   "pre": 0.45
+  },
+  {
+   "i": 5,
+   "speaker": "dis_ses",
+   "shot": 5,
+   "text": "Kapı kolu dönüyor! Arkana bakıyor musunuz, yoksa gözünüzü kapatıp bekliyor musunuz? Yorumlara yaz!",
+   "wav": "dis_ses-02-c9bb4e7c.wav",
+   "start": 38.425,
+   "dur": 7.75,
+   "pre": 0.45
+  }
+ ],
+ "events": {
+  "thunder": [
+   0.2,
+   9.541
+  ],
+  "tick_start": 23.204,
+  "buzz": 30.922,
+  "ping": 31.372,
+  "door_handle": 38.125,
+  "freeze": 38.275,
+  "drone_start": 17.128
+ }
+}

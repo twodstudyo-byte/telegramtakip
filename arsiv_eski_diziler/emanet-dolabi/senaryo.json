@@ -1,0 +1,50 @@
+[
+ {
+  "speaker": "dis_ses",
+  "shot": 0,
+  "text": "Gece 03:51. İstasyonda tek başınıza vardiyadasınız. Emanet dolaplarından biri kendi kendine titriyor.",
+  "tts": "[whispers] Gece 03:51... İstasyonda tek başınıza vardiyadasınız... Emanet dolaplarından biri... [gasps] KENDİ KENDİNE TİTRİYOR.",
+  "stab": 0.22,
+  "speed": 1.05
+ },
+ {
+  "speaker": "mert",
+  "shot": 1,
+  "text": "Bu dolap boş olmalıydı. Geçen gece görevli bana listeyi verdi. 13 numaralı dolap listede yoktu. Üstünde toz bile yoktu. Sanki bugün konulmuştu.",
+  "tts": "Bu dolap... boş olmalıydı. Geçen gece görevli bana LİSTEYİ verdi. 13 numaralı dolap... listede YOKTU. Üstünde toz bile yoktu. Sanki bugün konulmuştu.",
+  "stab": 0.22,
+  "speed": 1.08
+ },
+ {
+  "speaker": "mert",
+  "shot": 2,
+  "text": "Dolabın içinden bir telefon çalıyor. Numaraya baktım. Bu numara benim kendi numaram!",
+  "tts": "Dolabın içinden bir telefon ÇALIYOR. Numaraya baktım. Bu numara... benim KENDİ NUMARAM!",
+  "stab": 0.22,
+  "speed": 1.08
+ },
+ {
+  "speaker": "mert",
+  "shot": 3,
+  "text": "Dur. Dolabın kapağı kendiliğinden açılıyor. İçinde benim ceketim var. Ve telefon hâlâ çalıyor.",
+  "tts": "Dur... [whispers] Dolabın kapağı kendiliğinden AÇILIYOR... İçinde benim ceketim var... Ve telefon... [gasps] HALÂ ÇALIYOR.",
+  "stab": 0.22,
+  "speed": 1.08
+ },
+ {
+  "speaker": "bilinmeyen",
+  "shot": 4,
+  "text": "Mert, dolabı kapat. Sakın telefonu açma. Açarsan arayan sen olursun. Arayan sen olursan ben susarım.",
+  "tts": "[whispers] Mert... dolabı KAPAT. Sakın telefonu açma. Açarsan arayan SEN olursun. Arayan sen olursan... ben susarım.",
+  "stab": 0.22,
+  "speed": 1.0
+ },
+ {
+  "speaker": "dis_ses",
+  "shot": 5,
+  "text": "Dolap açılıyor! Görevliye güveniyor musunuz, yoksa dolabı açıp gerçeği mi göreceksiniz? Yorumlara yaz!",
+  "tts": "[gasps] Dolap AÇILIYOR! Görevliye güveniyor musunuz... yoksa dolabı açıp GERÇEĞİ mi göreceksiniz? [whispers] Yorumlara yaz!",
+  "stab": 0.22,
+  "speed": 1.05
+ }
+]

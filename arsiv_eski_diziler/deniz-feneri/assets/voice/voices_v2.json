@@ -1,0 +1,38 @@
+{
+ "mert": {
+  "id": "DpEiQMnL9WxMsymCsjPY",
+  "name": "Emrullah Uzun - Storyteller",
+  "labels": {
+   "age": "middle_aged",
+   "descriptive": "calm",
+   "gender": "male",
+   "language": "tr",
+   "accent": "istanbul",
+   "use_case": "narrative_story"
+  }
+ },
+ "dis_ses": {
+  "id": "7VqWGAWwo2HMrylfKrcm",
+  "name": "Fatih Yıldırım - Deep, Clear and Rich",
+  "labels": {
+   "descriptive": "casual",
+   "age": "middle_aged",
+   "accent": "istanbul",
+   "language": "tr",
+   "gender": "male",
+   "use_case": "social_media"
+  }
+ },
+ "bilinmeyen": {
+  "id": "NNn9dv8zq2kUo7d3JSGG",
+  "name": "Derya - Dynamic and Friendly Narrator",
+  "labels": {
+   "language": "tr",
+   "descriptive": "casual",
+   "gender": "female",
+   "accent": "standard",
+   "age": "young",
+   "use_case": "narrative_story"
+  }
+ }
+}

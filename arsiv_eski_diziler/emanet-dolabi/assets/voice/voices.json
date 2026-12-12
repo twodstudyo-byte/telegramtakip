@@ -1,0 +1,38 @@
+{
+ "mert": {
+  "id": "uxXY4QvpsdWFe6Yigtlq",
+  "name": "Mustafa Silici - Energetic Commercial",
+  "labels": {
+   "age": "middle_aged",
+   "language": "tr",
+   "accent": "istanbul",
+   "gender": "male",
+   "use_case": "advertisement",
+   "descriptive": "confident"
+  }
+ },
+ "dis_ses": {
+  "id": "7VqWGAWwo2HMrylfKrcm",
+  "name": "Fatih Yıldırım - Deep, Clear and Rich",
+  "labels": {
+   "age": "middle_aged",
+   "language": "tr",
+   "accent": "istanbul",
+   "gender": "male",
+   "use_case": "social_media",
+   "descriptive": "casual"
+  }
+ },
+ "bilinmeyen": {
+  "id": "NNn9dv8zq2kUo7d3JSGG",
+  "name": "Derya - Dynamic and Friendly Narrator",
+  "labels": {
+   "age": "young",
+   "language": "tr",
+   "accent": "standard",
+   "gender": "female",
+   "use_case": "narrative_story",
+   "descriptive": "casual"
+  }
+ }
+}

@@ -1,0 +1,78 @@
+{
+ "total": 45.052,
+ "fps_hint": 60,
+ "items": [
+  {
+   "i": 0,
+   "speaker": "dis_ses",
+   "shot": 0,
+   "text": "Gece 03:51. İstasyonda tek başınıza vardiyadasınız. Emanet dolaplarından biri kendi kendine titriyor.",
+   "wav": "dis_ses-01-caab11e8.wav",
+   "start": 0.25,
+   "dur": 7.135,
+   "pre": 0.45
+  },
+  {
+   "i": 1,
+   "speaker": "mert",
+   "shot": 1,
+   "text": "Bu dolap boş olmalıydı. Geçen gece görevli bana listeyi verdi. 13 numaralı dolap listede yoktu. Üstünde toz bile yoktu. Sanki bugün konulmuştu.",
+   "wav": "mert-01-e6ffd695.wav",
+   "start": 7.835,
+   "dur": 8.987,
+   "pre": 0.45
+  },
+  {
+   "i": 2,
+   "speaker": "mert",
+   "shot": 2,
+   "text": "Dolabın içinden bir telefon çalıyor. Numaraya baktım. Bu numara benim kendi numaram!",
+   "wav": "mert-02-ecb74ac6.wav",
+   "start": 17.222,
+   "dur": 4.848,
+   "pre": 0.45
+  },
+  {
+   "i": 3,
+   "speaker": "mert",
+   "shot": 3,
+   "text": "Dur. Dolabın kapağı kendiliğinden açılıyor. İçinde benim ceketim var. Ve telefon hâlâ çalıyor.",
+   "wav": "mert-03-49320c5c.wav",
+   "start": 22.57,
+   "dur": 6.105,
+   "pre": 0.45
+  },
+  {
+   "i": 4,
+   "speaker": "bilinmeyen",
+   "shot": 4,
+   "text": "Mert, dolabı kapat. Sakın telefonu açma. Açarsan arayan sen olursun. Arayan sen olursan ben susarım.",
+   "wav": "bilinmeyen-01-e178e012.wav",
+   "start": 29.475,
+   "dur": 7.125,
+   "pre": 0.45
+  },
+  {
+   "i": 5,
+   "speaker": "dis_ses",
+   "shot": 5,
+   "text": "Dolap açılıyor! Görevliye güveniyor musunuz, yoksa dolabı açıp gerçeği mi göreceksiniz? Yorumlara yaz!",
+   "wav": "dis_ses-02-cb806518.wav",
+   "start": 37.051,
+   "dur": 7.502,
+   "pre": 0.45
+  }
+ ],
+ "events": {
+  "thunder": [
+   0.2,
+   7.685
+  ],
+  "tick_start": 22.22,
+  "buzz": 28.775,
+  "ping": 29.225,
+  "door_handle": 36.751,
+  "freeze": 36.901,
+  "drone_start": 17.222
+ }
+}

@@ -1,0 +1,57 @@
+{
+  "history": [
+    {
+      "folder": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\bolum-1",
+      "mp4": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\bolum-1\\son_sefer_b1.mp4",
+      "kapak": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\bolum-1\\kapak.jpg",
+      "seri_adi": "SON SEFER: 04:12",
+      "seri_no": 1,
+      "bolum_no": 1,
+      "baslik": "SON SEFER: 04:12 - Bölüm 1",
+      "created_at": "2026-12-11T12:56:33",
+      "expires_at": "2026-12-11T14:56:33",
+      "media_id": "17961182265295847",
+      "permalink": "https://www.instagram.com/reel/DgzeRN3v1n4/",
+      "yayin_at": "2026-12-11T13:05:47"
+    },
+    {
+      "folder": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\emanet-dolabi",
+      "mp4": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\emanet-dolabi\\emanet-dolabi-bolum1.mp4",
+      "kapak": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\emanet-dolabi\\kapak.jpg",
+      "seri_adi": "EMANET DOLABI",
+      "seri_no": 4,
+      "bolum_no": 1,
+      "baslik": "13 NUMARALI DOLAP!",
+      "created_at": "2026-12-11T13:20:32",
+      "expires_at": "2026-12-11T15:20:32",
+      "media_id": "17919174702518304",
+      "permalink": "https://www.instagram.com/reel/DgzgSL0NOVm/",
+      "yayin_at": "2026-12-11T13:23:40"
+    },
+    {
+      "folder": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\deniz-feneri",
+      "mp4": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\deniz-feneri\\deniz-feneri-bolum1.mp4",
+      "kapak": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\deniz-feneri\\kapak.jpg",
+      "seri_adi": "DENIZ FENERI BEKÇISI",
+      "seri_no": 5,
+      "bolum_no": 1,
+      "baslik": "DENIZ SUSTU!",
+      "created_at": "2026-12-11T15:32:11",
+      "expires_at": "2026-12-11T17:32:11",
+      "media_id": "18392921485232704",
+      "permalink": "https://www.instagram.com/reel/Dg0AOghCCw-/",
+      "yayin_at": "2026-12-11T18:02:49"
+    }
+  ],
+  "pending": {
+    "folder": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\bolum-1",
+    "mp4": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\bolum-1\\bolum1_b2.mp4",
+    "kapak": "C:\\Users\\Ayas\\Documents\\Varsayılan Proje\\outputs\\bolum-1\\kapak.jpg",
+    "seri_adi": "03:14 İSİMSİZ KUTU",
+    "seri_no": 1,
+    "bolum_no": 2,
+    "baslik": "ARKANA BAKMA!",
+    "created_at": "2026-12-11T18:26:31",
+    "expires_at": "2026-12-11T20:26:31"
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "seri": "KAYIP FREKANS",
+  "bolum": 1,
+  "aktif": true,
+  "bolum_adi": "Gelecekten Gelen Anons",
+  "durum": "baslangic",
+  "seed_kanca": "Gece yarisi atolyede eski polis telsizi calisir; tam 24 saat sonrasinin tarihiyle kendi atoylesinin adresine cinayet ihbari gecer ve supheli olarak kendi adi okunur; hemen ardindan atolyenin kapisi calar.",
+  "secenekler": {
+    "A": "Telsizi kapat ve kac!",
+    "B": "Kapiyi ac!"
+  },
+  "secenekler_aciklama": {
+    "A": "Telsizi susturup arka sokaga kac",
+    "B": "Kapiyi acip gelenle yuzles"
+  },
+  "oylar": {
+    "A": 0,
+    "B": 0
+  },
+  "toplam_yorum": 0,
+  "gecersiz_sayisi": 0,
+  "kazanan": null,
+  "kullanici_oylari": {},
+  "bolum2_dallari": {
+    "A": "Bölüm 2-A: Sinan telsizi kapatıp arka sokağa kaçar; ama frekans artık kafasının içinde çalmaktadır — yarının cinayeti değişmeye başlamış, şüphe büyümektedir.",
+    "B": "Bölüm 2-B: Sinan kapıyı açar; karşısında Komiser Zeynep durur. Zeynep onu tutuklamak için değil, yarın gece gerçekleşecek cinayeti birlikte önlemek için gelmiştir."
+  },
+  "karakter_profili": {
+    "ana_karakter": {
+      "isim": "Sinan",
+      "yas_grubu": "orta",
+      "cinsiyet": "erkek",
+      "sac_stili": "dağınık koyu saç",
+      "sac_rengi": "#241A14",
+      "sakal_biyik": "kısa kirli sakal",
+      "kiyafet_tipi": "koyu kazak ve ceket",
+      "kiyafet_rengi": "#2B2F36",
+      "aksesuar": "havya ve tornavida, kulaklık"
+    },
+    "ikinci_karakter": {
+      "isim": "Komiser Zeynep",
+      "rol": "cinayet büro komiseri",
+      "gorunum_ozeti": "30 yaşında, kısa koyu saçlı, keskin bakışlı, trençkotlu"
+    },
+    "mekan_paleti": {
+      "mekan_adi": "Karaköy'de eski radyo tamir atölyesi",
+      "ana_arka_plan_rengi": "#0E1620",
+      "tek_isik_kaynagi_rengi": "#FFB35C",
+      "atmosfer_efekti": "yagmur"
+    }
+  },
+  "sahne_paleti": {
+    "mekan_adi": "Karaköy'de eski radyo tamir atölyesi",
+    "ana_arka_plan_rengi": "#0E1620",
+    "tek_isik_kaynagi_rengi": "#FFB35C",
+    "atmosfer_efekti": "yagmur",
+    "rig_profil_anahtari": "varsayilan",
+    "uretim": "manuel-kurulum"
+  },
+  "gorsel_stil": "2D graphic novel neo-noir thriller illustration, moody rain, warm amber radio tubes vs cold cyan shadows",
+  "cast": [
+    {
+      "id": "mert",
+      "karakter_id": "sinan",
+      "name": "Sinan",
+      "voice_role": "mert",
+      "elevenlabs_voice_id": null,
+      "rig_profile": "varsayilan"
+    },
+    {
+      "id": "zeynep",
+      "karakter_id": "zeynep",
+      "name": "Komiser Zeynep",
+      "voice_role": null,
+      "elevenlabs_voice_id": null,
+      "rig_profile": null
+    },
+    {
+      "id": "bilinmeyen",
+      "karakter_id": "bilinmeyen",
+      "name": "Bilinmeyen Ses",
+      "voice_role": "bilinmeyen",
+      "elevenlabs_voice_id": null,
+      "rig_profile": null
+    },
+    {
+      "id": "dis_ses",
+      "karakter_id": "dis_ses",
+      "name": "Dış Ses",
+      "voice_role": "dis_ses",
+      "elevenlabs_voice_id": null,
+      "rig_profile": null
+    }
+  ],
+  "sesler": {
+    "mert": {
+      "name": "Mustafa Silici - Voice Actor",
+      "id": "fg8pljYEn5ahwjyOQaro",
+      "model": "eleven_v3"
+    },
+    "dis_ses": {
+      "name": "Fatih Yıldırım - Deep, Clear and Rich",
+      "id": "7VqWGAWwo2HMrylfKrcm",
+      "model": "eleven_v3"
+    },
+    "bilinmeyen": {
+      "name": "Emrullah Uzun - Storyteller",
+      "id": "DpEiQMnL9WxMsymCsjPY",
+      "model": "eleven_v3"
+    }
+  },
+  "islenen_comment_ids": [],
+  "yanitlanan_comment_ids": [],
+  "published_media_ids": [],
+  "published_premieres": [],
+  "series_status": {
+    "KAYIP FREKANS": {
+      "son_yayinlanan_bolum": 0,
+      "media_ids": []
+    }
+  }
+}

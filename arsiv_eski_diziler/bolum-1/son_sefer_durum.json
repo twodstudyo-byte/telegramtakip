@@ -1,0 +1,26 @@
+{
+ "dizi": "SON SEFER: 04:12",
+ "bolum": 1,
+ "voices": {
+  "dis_ses": {
+   "id": "7VqWGAWwo2HMrylfKrcm",
+   "name": "Fatih Yildirim - Deep, Clear and Rich"
+  },
+  "arda": {
+   "id": "uxXY4QvpsdWFe6Yigtlq",
+   "name": "Mustafa Silici - Energetic Commercial"
+  },
+  "anons": {
+   "id": "DpEiQMnL9WxMsymCsjPY",
+   "name": "Emrullah Uzun - Storyteller"
+  },
+  "selim": {
+   "id": "fg8pljYEn5ahwjyOQaro",
+   "name": "Mustafa Silici - Voice Actor"
+  },
+  "defne": {
+   "id": "R0D8QjgVyRju4HRoCrIC",
+   "name": "Irem - Social Media"
+  }
+ }
+}

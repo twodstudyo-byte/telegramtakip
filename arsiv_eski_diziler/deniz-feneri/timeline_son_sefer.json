@@ -1,0 +1,69 @@
+{
+ "total": 28.743,
+ "fps_hint": 60,
+ "items": [
+  {
+   "i": 0,
+   "speaker": "dis_ses",
+   "text": "Gece 04:12... Son metroya bindin ama tren hiçbir durakta durmuyor.",
+   "wav": "dis_ses-01-4ecfa340.wav",
+   "start": 0.3,
+   "dur": 5.209,
+   "pre": 0.45
+  },
+  {
+   "i": 1,
+   "speaker": "arda",
+   "text": "Ne oluyor lan?! Kadıköy durağını çoktan geçtik... Neden durmuyoruz?!",
+   "wav": "arda-01-7bc8d304.wav",
+   "start": 5.829,
+   "dur": 3.974,
+   "pre": 0.45
+  },
+  {
+   "i": 2,
+   "speaker": "anons",
+   "text": "Sayın Arda Yılmaz... Bu trenden sağ inmek için aranızdaki sahtekarı bulmalısınız.",
+   "wav": "anons-01-25afae9b.wav",
+   "start": 10.123,
+   "dur": 4.977,
+   "pre": 0.45
+  },
+  {
+   "i": 3,
+   "speaker": "selim",
+   "text": "O kadına sakın yaklaşma evlat! Biletinde isim bile yazmıyor!",
+   "wav": "selim-01-743b58ae.wav",
+   "start": 15.42,
+   "dur": 3.485,
+   "pre": 0.45
+  },
+  {
+   "i": 4,
+   "speaker": "defne",
+   "text": "Yalan söylüyor! O üniforma ona ait değil, cebinde kanlı bir anahtar var!",
+   "wav": "defne-01-24924041.wav",
+   "start": 19.225,
+   "dur": 4.452,
+   "pre": 0.45
+  },
+  {
+   "i": 5,
+   "speaker": "dis_ses",
+   "text": "Tünel bitiyor! Selim'e mi inanacaksın, Defne'ye mi? Yorumlara yaz!",
+   "wav": "dis_ses-02-d5c91e55.wav",
+   "start": 23.997,
+   "dur": 4.295,
+   "pre": 0.45
+  }
+ ],
+ "events": {
+  "red_on": 9.823,
+  "sting": 9.173,
+  "buzz": 9.943,
+  "key": 18.675,
+  "whoosh": 23.147,
+  "boom": 26.247,
+  "drone_start": 9.523
+ }
+}
