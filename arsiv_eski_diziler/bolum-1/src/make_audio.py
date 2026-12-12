@@ -88,9 +88,9 @@ def _cast_ses_override(chosen, by_id):
     for ch in (st.get("cast") or []):
         role = ch.get("id")
         vid = ch.get("elevenlabs_voice_id") or ch.get("ses_id")
-        if role in chosen and vid:
+        if vid and role:
             info = by_id.get(str(vid)) or {}
-            chosen[role] = {"id": str(vid), "name": info.get("name") or chosen.get(role, {}).get("name"),
+            chosen[role] = {"id": str(vid), "name": info.get("name") or ch.get("name") or chosen.get(role, {}).get("name"),
                             "labels": info.get("labels")}
             print(f"Cast sesi [{role}]: {chosen[role]['name']} ({vid})")
     return chosen

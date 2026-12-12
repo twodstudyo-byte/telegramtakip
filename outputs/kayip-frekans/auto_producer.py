@@ -409,7 +409,9 @@ def senaryo_cilala(lines, bolum_no, onceki=None):
         "dogal, akici, sinematik Turkce konusma diline cevir (kitabi/teknik ifadeleri gunluk konusma "
         "Turkcesine yaklastir, diyaloglari nefes alabilir tut); toplam 88-112 kelimeyi koru; "
         "son satir dogrudan soru + 'Yorumlara yaz!' ile bitsin; 'A mi B mi' kullanma; "
-        "tts alanindaki duygu etiketlerini koru/gelistir, text'lerde etiket olmasin."
+        "tts alanindaki duygu etiketlerini koru/gelistir, text'lerde etiket olmasin. "
+        "Bakis acisi kurali: ucuncu sahis anlatim cumleleri (ornegin 'Sinan bakti', 'Kalbi hizlandi') speaker='dis_ses' olmali; "
+        "karakterin kendi adi yalnizca birinci sahis dogrudan konusma repliklerinde kullanilmali; speaker eslemesini (mert/bilinmeyen/dis_ses) bozma."
         + (f" Birinci satir '{_kaz} dediniz' bicimini korusun." if _kaz else "")
         + "\nCikti SADECE su JSON biciminde olsun: {\"lines\":[{\"speaker\":...,\"shot\":...,\"text\":...,\"tts\":...}]}"
     )
@@ -573,6 +575,9 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
             f"{_acilis} Ilk 3 saniyedeki birinci satir GUCU BIR KANCAYLA (sok/iddia/sayisal detay) baslasin.\n"
             "Toplam 88-112 kelime; her satir 8-16 kelime, 1-3 TUM cumle, Turkce dil bilgisi eksiksiz. "
             "Iki karakter arasinda suphe/catisma (biri uyariyor, digeri inanmiyor/supheleniyor) olsun. "
+            "KESIN KURAL (bakis acisi): Ucuncu sahis anlatim cumleleri (ornegin 'Sinan baktı', 'Kalbi hızlandı') MUTLAKA speaker='dis_ses' olmali; "
+            "karakterin kendi adi (Sinan/Zeynep) yalnizca birinci sahis dogrudan konusma repliklerinde kullanilmali ('Bu ses gelecekten geliyor!' gibi); "
+            "motor semasinda ana karakter speaker='mert', ikinci karakter='bilinmeyen', anlatici='dis_ses' olarak kodlanir, bu eslemeyi bozma.\n"
             "Son satir yeni ikilemi DOGRUDAN SORU cumlesiyle sorsun ve 'Yorumlara yaz!' ile bitsin; "
             "ORNEK BICIM: 'Kapiyi mi aciyorsunuz, yoksa bekleyip dinliyor musunuz? Yorumlara yaz!' "
             "'A mi B mi' kalibini ASLA kullanma.\n"
@@ -1038,6 +1043,13 @@ _SAHNE_EYLEM = {
 
 
 def _cast_tarifi(ch_id, prof):
+    if ch_id == "bilinmeyen":
+        # Bilinmeyen konusurken kadin yuzu yerine telsiz/karartili siluet (profilin ikinci karakteri Zeynep ile karistirma)
+        return ("unseen mysterious male voice, only a dark silhouetted figure in deep shadow beside "
+                "vintage radio equipment, face obscured, never a visible woman's face")
+    if ch_id == "zeynep":
+        iki = prof.get("ikinci_karakter") or {}
+        return f"{iki.get('isim') or 'Komiser Zeynep'}, {iki.get('gorunum_ozeti', '')}, {iki.get('rol', '')}"
     if ch_id in ("mert", "dis_ses"):
         a = prof.get("ana_karakter") or {}
         return (f"{a.get('isim') or 'main character'}, {a.get('cinsiyet', '')} {a.get('yas_grubu', '')} character, "
@@ -1056,7 +1068,7 @@ def _sahne_promptu(lin, prof, pal):
     return (f"{SAHNE_STIL}, {eylem}. Character in scene: {tarif}. "
             f"Story beat: {str(lin.get('text', ''))[:110]}. Setting: {mekan}. Atmosphere: {atm}, single light source. "
             "character fully integrated into the scene with natural shadows and lighting, "
-            "vertical full scene, no text, no watermark, no captions")
+            "vertical full scene, no text, no letters, no words, no gibberish signs, blank signs, no watermark, no captions")
 
 
 def sahne_kareleri_sagla(lines, cast=None, atla=False):

@@ -254,7 +254,7 @@ _mouth = {"m": "closed", "hold": 0}
 
 
 def speaking(it, t):
-    if it is None or it["speaker"] != "mert":
+    if it is None or it["speaker"] in ("dis_ses", "narrator"):
         return None
     rel = t - it["start"]
     if rel < 0 or rel > it["dur"]:
@@ -480,19 +480,19 @@ def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
         _fy1 = min(H, int((_fy + _fh - y0) * H / wh))
         mx0 = max(0, mx0); my0 = max(0, my0); mx1 = min(W, mx1)
         if mx1 - mx0 > 10 and _fy1 - my0 > 14:
-            _dy = int(11 * amp)
+            _dy = int(17 * amp)
             _cy0 = my1 - max(4, int((my1 - my0) * 0.25))
             if _fy1 - _cy0 > 8 and _dy > 1:
                 _cene = cv.crop((mx0, _cy0, mx1, _fy1))
                 _yumusak_yapistir(cv, _cene, mx0, _cy0 + _dy)
             _ew = max(8, int((mx1 - mx0) * 0.62))
-            _eh = max(4, int((my1 - my0) * (0.25 + 0.65 * amp)))
+            _eh = max(4, int((my1 - my0) * (0.35 + 0.85 * amp)))
             _cxm = (mx0 + mx1) // 2
             _cym = (my0 + my1) // 2
             _golge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             _gd = ImageDraw.Draw(_golge)
             _gd.ellipse([_cxm - _ew // 2, _cym - _eh // 2, _cxm + _ew // 2, _cym + _eh // 2],
-                        fill=(24, 9, 9, int(200 * min(1.0, amp + 0.15))))
+                        fill=(24, 9, 9, int(235 * min(1.0, amp + 0.15))))
             cv.alpha_composite(_golge.filter(ImageFilter.GaussianBlur(3)))
     if blink > 0.05 and not freeze:
         _ten = yuz.get("ten", (214, 164, 128))
@@ -515,6 +515,51 @@ def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
                 _kapak.putalpha(ImageChops.multiply(_kapak.split()[3], _m))
                 cv.alpha_composite(_kapak, (gx0, _ly))
     return cv
+
+
+_DIS_CACHE = {}
+
+
+def _dis_mekan_mi(shot):
+    """Sahne dis mekan mi? (metin + sahne paleti ipucuyla; ic mekan oncelikli)"""
+    if shot in _DIS_CACHE:
+        return _DIS_CACHE[shot]
+    _DIS_CACHE[shot] = False
+    try:
+        _metin = " ".join(str(_i.get("text", "")) for _i in ITEMS if _i.get("shot") == shot).lower()
+        _mekan = str((_durum().get("sahne_paleti") or {}).get("mekan_adi") or "").lower()
+        _birlesik = _metin + " " + _mekan
+        _ic = ("atölye", "oda", "masa", "telsiz", "içeri", "içerde", "icerde", "ev ", "dükkan", "ofis")
+        _dis = ("sokak", "kapı önü", "kapi önü", "dışarı", "disari", "cadde", "yağmurda", "yagmurda")
+        _sonuc = any(k in _birlesik for k in _dis) and not any(k in _birlesik for k in _ic)
+    except Exception:
+        _sonuc = False
+    _DIS_CACHE[shot] = _sonuc
+    return _sonuc
+
+
+_YAGMUR_KATMAN = None
+
+
+def _yagmur_katmani(t):
+    """Dis mekan yagmur katmani (onbellekli cizgi deseni, dikey kayan)."""
+    global _YAGMUR_KATMAN
+    if _YAGMUR_KATMAN is None:
+        import random as _rnd
+        _rng = _rnd.Random(7)
+        _kat = Image.new("RGBA", (W, H + 400), (0, 0, 0, 0))
+        _d = ImageDraw.Draw(_kat)
+        for _ in range(900):
+            _x = _rng.uniform(-50, W)
+            _y = _rng.uniform(0, H + 400)
+            _l = _rng.uniform(18, 46)
+            _d.line([(_x, _y), (_x - 6, _y + _l)], fill=(170, 205, 230, _rng.randint(35, 95)), width=2)
+        _YAGMUR_KATMAN = _kat
+    _off = int((t * 650) % H)
+    _out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    _out.alpha_composite(_YAGMUR_KATMAN, (0, -_off))
+    _out.alpha_composite(_YAGMUR_KATMAN, (0, H - _off))
+    return _out
 
 
 def _sahne_kare(shot, t, u):
@@ -824,7 +869,7 @@ def draw_subtitle(cv, it, t, y0=1460):
     pill_x0 = max(24, int((W - text_w) / 2 - 30))
     pill_x1 = min(W - 24, int((W + text_w) / 2 + 30))
     # konusmacı etiketi (hapin sol ustunde)
-    tag_txt, tag_col = _tag_adi(it["speaker"], SPEAKER_TAG[it["speaker"]])
+    tag_txt, tag_col = _tag_adi(it["speaker"], SPEAKER_TAG.get(it["speaker"], (str(it["speaker"]).upper(), (140, 140, 140))))
     tf = font(23, False)
     tw = d.textlength(tag_txt, font=tf) + 26
     d.rounded_rectangle([pill_x0 + 6, pill_y0 - 46, pill_x0 + 6 + tw, pill_y0 - 8], radius=16, fill=tag_col + (245,))
@@ -1032,6 +1077,25 @@ def draw_ab(cv, t, alpha):
         d.text((x0 + 148, y + bh // 2 + 35), small, fill=(255, 255, 255, int(225 * alpha)), font=font(33, False), anchor="lm",
                stroke_width=3, stroke_fill=(10, 12, 18, int(180 * alpha)))
         y += bh + 20
+    # Final soru basligi: son replikteki soru cumlesi kartlarin hemen ustunde
+    try:
+        _son_metin = ITEMS[-1].get("text", "") if ITEMS else ""
+        _soru = ""
+        if "?" in _son_metin:
+            _once = _son_metin[:_son_metin.find("?")]
+            _soru = ((_once[_once.rfind(". ") + 2:].strip() + "?") if ". " in _once else (_once.strip() + "?"))
+        if _soru:
+            _dq = ImageDraw.Draw(cv, "RGBA")
+            _qsz = 42
+            _qf = font(_qsz)
+            while _qsz > 26 and _dq.textlength(_soru, font=_qf) > 880:
+                _qsz -= 2
+                _qf = font(_qsz)
+            _qy = AB_Y0 - int(_qsz * 1.15) - 18
+            _dq.text((W // 2, _qy + _qsz // 2), _soru, fill=(255, 255, 255, int(255 * alpha)),
+                     font=_qf, anchor="mm", stroke_width=5, stroke_fill=(10, 12, 18, int(210 * alpha)))
+    except Exception:
+        pass
     cv.alpha_composite(layer, (0, AB_Y0))
 
 
@@ -1091,11 +1155,11 @@ def draw_frame(t):
         _img_s, _xform_s = _sahne_kare(shot, t, _ucam)
         cv = _sahne_grade(_img_s)
         _amp_s = 0.0
-        if active is not None and active.get("speaker") == "mert" and shot != 5:
+        if active is not None and active.get("speaker") not in ("dis_ses", "narrator") and shot != 5:
             _rel_s = t - active["start"]
             if 0 <= _rel_s <= active["dur"]:
                 _envs = ENVS[active["i"]]
-                _amp_s = float(_envs[min(int(_rel_s * FPS), len(_envs) - 1)])
+                _amp_s = min(1.0, float(_envs[min(int(_rel_s * FPS), len(_envs) - 1)]) * 1.25)
         _blink_s = 0.0 if shot == 5 else _kirpma_zarfi(t)
         if _amp_s > 0.03 or _blink_s > 0.05:
             cv = _yuz_animasyonu(cv, shot, t, _xform_s, _amp_s, _blink_s, freeze=(shot == 5))
@@ -1105,6 +1169,8 @@ def draw_frame(t):
             draw_ab(cv, t, ease((t - (it["start"] - 0.25)) / 0.45))
         monitor_flicker(cv, t, shot)
         cv.alpha_composite(dust_layer(t))
+        if _dis_mekan_mi(shot):
+            cv.alpha_composite(_yagmur_katmani(t))
         _subs = subtitle_item(t)
         if not (shot == 5 and _subs is not None and _subs is ITEMS[-1]):
             draw_subtitle(cv, _subs, t)

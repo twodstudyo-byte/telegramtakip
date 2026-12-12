@@ -26,7 +26,7 @@ EP = os.path.dirname(HERE)
 BG_DIR = os.path.join(EP, "assets", "bg")
 
 STYLE_TAGS = ("consistent 2D graphic novel thriller illustration style, 2D anime illustration style, "
-              "cinematic lighting, rich digital art, clean background space for character, no text, 9:16 vertical")
+              "cinematic lighting, rich digital art, clean background space for character, no text, no letters, no words, no gibberish signs, blank signs, 9:16 vertical")
 
 EPISODE_PROMPTS = {
     "bg1_room": ("Modern software developer room in Istanbul at 3 AM, rainy night: large window on the left "

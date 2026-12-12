@@ -71,8 +71,8 @@
       "id": "zeynep",
       "karakter_id": "zeynep",
       "name": "Komiser Zeynep",
-      "voice_role": null,
-      "elevenlabs_voice_id": null,
+      "voice_role": "zeynep",
+      "elevenlabs_voice_id": "uvU9jrgGLWNPeNA4NgNT",
       "rig_profile": null
     },
     {

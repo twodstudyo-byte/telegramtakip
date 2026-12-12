@@ -88,9 +88,9 @@ def _cast_ses_override(chosen, by_id):
     for ch in (st.get("cast") or []):
         role = ch.get("id")
         vid = ch.get("elevenlabs_voice_id") or ch.get("ses_id")
-        if role in chosen and vid:
+        if vid and role:
             info = by_id.get(str(vid)) or {}
-            chosen[role] = {"id": str(vid), "name": info.get("name") or chosen.get(role, {}).get("name"),
+            chosen[role] = {"id": str(vid), "name": info.get("name") or ch.get("name") or chosen.get(role, {}).get("name"),
                             "labels": info.get("labels")}
             print(f"Cast sesi [{role}]: {chosen[role]['name']} ({vid})")
     return chosen
@@ -146,12 +146,12 @@ LINES = [
      "Cihaz ISINDI... cızırtının arasından yarının TARİHİNİ veren bir anons yükseldi.",
      0.30, 1.15),
     ("mert", 2,
-     "Anonsta bir cinayet ihbarı vardı ve şüpheli olarak kendi adı okunuyordu: Sinan.",
-     "Anonsta bir cinayet ihbarı vardı... şüpheli olarak KENDİ ADI okunuyordu: SİNAN.",
+     "Anonsta bir cinayet ihbarı vardı ve şüpheli olarak benim adım okunuyordu: Sinan!",
+     "Anonsta bir cinayet ihbarı vardı... şüpheli olarak BENİM ADIM okunuyordu: SİNAN!",
      0.30, 1.12),
     ("mert", 3,
-     "Kalbi hızlandı. Bu ses gelecekten geliyordu, tam yirmi dört saat sonrasından!",
-     "[gasps] Kalbi HIZLANDI. Bu ses GELECEKTEN geliyordu... tam yirmi dört saat sonrasından!",
+     "Kalbim hızlandı. Bu ses gelecekten geliyordu, tam yirmi dört saat sonrasından!",
+     "[gasps] Kalbim HIZLANDI. Bu ses GELECEKTEN geliyordu... tam yirmi dört saat sonrasından!",
      0.30, 1.18),
     ("bilinmeyen", 4,
      "Tekrarı yok, Sinan. Yarın gece yarısı atölyende olacağız. Kimseye bir şey söyleme.",
