@@ -1174,7 +1174,7 @@ def talking_head_kareleri_sagla(lines, atla=False):
             continue
         print(f"Talking-head uretiliyor: shot{shot} ({_sp}) ...")
         try:
-            p = _th.talking_head_uret(_img, _wav, _out, timeout=45)
+            p = _th.talking_head_uret(_img, _wav, _out, timeout=90)
         except Exception as e:
             print(f"Talking-head shot{shot} basarisiz ({e}); OpenCV fallback kullanilacak.")
             p = None
