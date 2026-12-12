@@ -304,22 +304,57 @@ def load_pending():
     return uzak
 
 
+def _gh_uzak_sha(yol):
+    """Depodaki dosyanin guncel blob SHA'sini doner; erisilemiyorsa None."""
+    try:
+        _resp = _gh_api("GET", yol)
+        if _resp and not _resp.get("__404__"):
+            return _resp.get("sha")
+    except Exception:
+        pass
+    return None
+
+
 def save_pending(state):
+    """Onay durumunu yerel dosyaya + GitHub reposundaki data/onay_bekleyen.json'a yazar.
+
+    Uzak guncelleme SHA hassastir: guncel SHA bilinmiyorsa once GET ile alinir,
+    PUT 409/422 ile duserse taze SHA ile 1 kez tekrar denenir. Boylece yayin/iptal
+    sonrasi uzak kayit da kesin guncellenir; Render yeniden baslasa bile ayni
+    kayit tekrar indirilip yayinlanmaz. Token yoksa durum loga acikca yazilir.
+    """
     json.dump(state, open(STATE_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
-    # Kalici kopya: GitHub deposundaki data/onay_bekleyen.json (Render restart'a dayanikli)
     try:
         import base64 as _b64
         _icerik = json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
-        _body = {"message": "otomat: onay bekleyen video durumu guncelleme",
-                 "content": _b64.b64encode(_icerik).decode("utf-8"), "branch": _gh_branch()}
-        if _ONAY_SHA.get("sha"):
-            _body["sha"] = _ONAY_SHA["sha"]
-        _resp = _gh_api("PUT", _ONAY_REMOTE_PATH, _body)
-        if _resp:
-            _ONAY_SHA["sha"] = ((_resp.get("content") or {}).get("sha") or _ONAY_SHA.get("sha"))
-            print("Onay durumu GitHub deposuna kalici yazildi.")
+
+        def _put(_sha):
+            _body = {"message": "otomat: onay bekleyen video durumu guncelleme",
+                     "content": _b64.b64encode(_icerik).decode("utf-8"), "branch": _gh_branch()}
+            if _sha:
+                _body["sha"] = _sha
+            return _gh_api("PUT", _ONAY_REMOTE_PATH, _body)
+
+        _sha = _ONAY_SHA.get("sha") or _gh_uzak_sha(_ONAY_REMOTE_PATH)
+        _resp = _put(_sha)
+        if _resp is None:
+            print("UYARI: onay durumu GitHub'a yazilamadi (GITHUB_TOKEN/repo yok); "
+                  "yalniz yerel dosya guncellendi - Render restart'ta uzak kayit gecerli olur.")
+            return
+        _ONAY_SHA["sha"] = ((_resp.get("content") or {}).get("sha") or _sha)
+        print("Onay durumu GitHub deposuna kalici yazildi.")
     except Exception as e:
-        print(f"UYARI: onay durumu GitHub'a yazilamadi ({e}); yalniz yerel dosya guncellendi.")
+        try:
+            _taze = _gh_uzak_sha(_ONAY_REMOTE_PATH)
+            if not _taze:
+                raise e
+            _resp = _put(_taze)
+            if _resp is None:
+                raise e
+            _ONAY_SHA["sha"] = ((_resp.get("content") or {}).get("sha") or _taze)
+            print("Onay durumu GitHub deposuna kalici yazildi (taze SHA ile tekrar).")
+        except Exception as e2:
+            print(f"UYARI: onay durumu GitHub'a yazilamadi ({e2}); yalniz yerel dosya guncellendi.")
 
 
 def _son_uretimden_kurtar(cfg):
@@ -582,6 +617,9 @@ def _onay_kurtar_ve_indir(cfg):
             f"{_ONAY_REMOTE_PATH} bulundu ancak pending kaydi yok "
             f"(son durum: {_son.get('durum') or 'belirsiz'}; "
             f"son_yayin={_son.get('durum') or '-'})")
+    _kilitli, _kilit_mesaj, _son_bolum = _yayin_kilidi_kontrol(_kayit["pending"], _kayit)
+    if _kilitli:
+        raise RuntimeError(_kilit_mesaj)
     _mp4_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_bolum.mp4")
     _kapak_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_kapak.jpg")
     # Her onay denemesinde SHA kontrolu: yerel kopya eskiyse zorla yeniden indir.
@@ -602,6 +640,48 @@ def _onay_kurtar_ve_indir(cfg):
     return _pend_yollarini_coz(pend)
 
 
+def _yayin_kilidi_kontrol(pend, state=None):
+    """Bolum bazli cift-yayin kilidi: (kilitli, mesaj, son_yayinlanan_bolum).
+
+    hikaye_durumu.json icindeki series_status.son_yayinlanan_bolum ve
+    published_premieres bolum numaralari (ayrica onay kaydindaki son_yayin)
+    taranir. Bolum numarasi zaten yayinlandiysa (ep <= son) tekrar yayinlanmaz.
+    """
+    try:
+        _ep = int((pend or {}).get("bolum_no") or (pend or {}).get("bolum_id") or 0)
+    except Exception:
+        _ep = 0
+    if _ep <= 0:
+        return False, "", 0
+    _son = 0
+    _yayinlanan = set()
+    try:
+        _hd = json.load(open(os.path.join(BASE, "hikaye_durumu.json"), encoding="utf-8"))
+        for _v in ((_hd.get("series_status") or {}).values()):
+            try:
+                _son = max(_son, int((_v or {}).get("son_yayinlanan_bolum") or 0))
+            except Exception:
+                pass
+        for _p in (_hd.get("published_premieres") or []):
+            if isinstance(_p, dict) and _p.get("bolum") is not None:
+                try:
+                    _yayinlanan.add(int(_p["bolum"]))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    try:
+        _sy = (state or {}).get("son_yayin") or {}
+        if str(_sy.get("durum") or "") == "yayinlandi" and _sy.get("bolum_no") is not None:
+            _yayinlanan.add(int(_sy["bolum_no"]))
+    except Exception:
+        pass
+    if _ep in _yayinlanan or (_son and _ep <= _son):
+        return True, (f"Bu bölüm daha önce yayınlandığı için tekrar yayın engellendi "
+                      f"(Bölüm {_ep}, son yayınlanan bölüm: {_son or _ep})."), max(_son, _ep)
+    return False, "", _son
+
+
 def publish_pending(cfg):
     state = load_pending()
     pend = state.get("pending")
@@ -609,6 +689,21 @@ def publish_pending(cfg):
         return None, "Bekleyen video yok."
     # JSON'daki ham /home/runner/work/... yollari asla dogrudan kullanilmaz:
     pend = _pend_yollarini_coz(pend)
+    # Cift-yayin kilidi: bolum daha once yayinlandiysa asla tekrar yukleme.
+    _kilitli, _kilit_mesaj, _son_bolum = _yayin_kilidi_kontrol(pend, state)
+    if _kilitli:
+        print(f"CIFT-YAYIN ENGELI: {_kilit_mesaj}", flush=True)
+        state.pop("pending", None)
+        state["son_yayin"] = {"durum": "engellendi", "bolum_no": pend.get("bolum_no"),
+                              "aciklama": _kilit_mesaj,
+                              "yayin_at": datetime.now().isoformat(timespec="seconds")}
+        save_pending(state)  # uzak kayit da temizlenir; restart'ta tekrar denemez
+        try:
+            if cfg.get("token") and cfg.get("admin"):
+                send_message(cfg, cfg["admin"], _kilit_mesaj)
+        except Exception:
+            pass
+        return None, _kilit_mesaj
     igf = _load_ig(pend["folder"])
     r = igf.yayinla_akis(video_dosyasi=pend.get("mp4"), baslik=pend.get("baslik") or "BÖLÜM",
                          seri_no=pend.get("seri_no", 1), bolum_no=pend.get("bolum_no", 1),
@@ -633,7 +728,8 @@ def publish_pending(cfg):
                  "yayin_at": datetime.now().isoformat(timespec="seconds"), "coklu_platform": coklu})
     state["history"] = hist
     state.pop("pending", None)
-    state["son_yayin"] = {"durum": "yayinlandi", "media_id": mid, "permalink": permalink,
+    state["son_yayin"] = {"durum": "yayinlandi", "bolum_no": pend.get("bolum_no"),
+                          "media_id": mid, "permalink": permalink,
                           "yayin_at": datetime.now().isoformat(timespec="seconds")}
     save_pending(state)
     # Dizi + merkez durumlarini guncelle (yayinlananlar listesi / yorum taramasi icin)
@@ -1285,9 +1381,13 @@ def main():
                             # Hata yutulmaz: tam sebep dogrudan Telegram'a bildirilir.
                             _gh_hata = str(e)
                             print(f"GitHub kurtarma hatasi: {_gh_hata}", flush=True)
-                            send_message(cfg, chat_id, f"GitHub indirme hatası: {_gh_hata}")
+                            if "engellendi" in _gh_hata:
+                                send_message(cfg, chat_id, _gh_hata)
+                            else:
+                                send_message(cfg, chat_id, f"GitHub indirme hatası: {_gh_hata}")
                             _kurt = None
-                        if not _kurt:
+                        # Cift-yayin kilidi kesin bulgusunda yedek kurtarma da denenmez.
+                        if not _kurt and not (_gh_hata and "engellendi" in _gh_hata):
                             _kurt = _son_uretimden_kurtar(cfg)
                         if _kurt:
                             _st = load_pending()
@@ -1296,19 +1396,26 @@ def main():
                             pend = _kurt
                             send_message(cfg, chat_id,
                                          "Bekleyen kayıt bulunamadı; son üretilen bölüm kurtarılıp yayınlanıyor...")
-                    if not pend and not _gh_hata:
-                        send_message(cfg, chat_id,
-                                     "Onaylanacak bekleyen video yok. Yeni bölüm üretilince buradan göndereceğim.")
+                    if not pend:
+                        if not _gh_hata:
+                            send_message(cfg, chat_id,
+                                         "Onaylanacak bekleyen video yok. Yeni bölüm üretilince buradan göndereceğim.")
                     else:
                         mid, link = publish_pending(cfg)
-                        send_message(cfg, chat_id,
-                                     f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
+                        # Kilit mesajini publish_pending zaten gonderdi; "Yayınlandı" yazma.
+                        if not (link and "engellendi" in str(link)):
+                            send_message(cfg, chat_id,
+                                         f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
                     continue
                 if _komut == "iptal":
                     if pend:
                         _st = load_pending()
+                        _iptal_bolum = pend.get("bolum_no")
                         _st.pop("pending", None)
-                        save_pending(_st)
+                        _st["durum"] = "iptal"
+                        _st["son_yayin"] = {"durum": "iptal", "bolum_no": _iptal_bolum,
+                                            "iptal_at": datetime.now().isoformat(timespec="seconds")}
+                        save_pending(_st)  # uzak kayit da iptal olarak guncellenir
                         send_message(cfg, chat_id, "Tamam, bekleyen video iptal edildi. Yeni bölümde görüşmek üzere!")
                     else:
                         send_message(cfg, chat_id, "İptal edilecek bekleyen video yok.")
