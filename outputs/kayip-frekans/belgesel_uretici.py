@@ -42,7 +42,7 @@ FPS = 30
 GENISLIK, YUKSEKLIK = 1920, 1080
 MIN_SURE_SN = 495.0      # 8:15 (mid-roll esigi 8:00'in guvenli ustu)
 HEDEF_MIN_SN = 505.0
-SAHNE_DAGILIM = [5, 4, 4, 5, 4, 4]  # 6 bolum, toplam 26 sahne (22-28 araligi)
+SAHNE_DAGILIM = [8, 8, 8, 8, 8, 8]  # 6 bolum, toplam 48 sahne (sahne basina ~11 sn)
 _GEMINI_429 = {"var": False}  # ilk 429'dan sonra kalan sahnelerde Gemini denenmez (hiz korumasi)
 
 
@@ -417,21 +417,12 @@ def karisimi_uret(bolum_wavlari, cikti_wav):
 
 
 # ---------------- gorsel ----------------
-_SAHNE_MEKANLARI = [
-    "aerial view of a misty coastline at dawn", "macro close-up of laboratory instruments and glassware",
-    "surreal dreamscape with a floating staircase into clouds", "historical archive library with towering shelves",
-    "wide cinematic shot of a mountain observatory under stars", "underwater deep-sea scene with god rays",
-    "aerial drone over desert ruins and caravan tracks", "macro visualization of neural synapses firing",
-    "night city timelapse with light trails from above", "drone flight over forest canopy in morning fog",
-    "particle accelerator tunnel interior, symmetrical perspective", "ancient manuscript close-up by candlelight",
-    "surreal endless corridor of doors in a dream", "top-down historical map table in an archive room",
-    "aerial view of glacier calving into the ocean", "radio telescope array at dusk, aerial shot",
-    "underground cave river lit by a single flashlight beam", "abandoned sanatorium corridor, peeling walls, window light",
-    "arctic research station exterior in a blizzard", "futuristic laboratory interior with neon devices",
-    "aerial golden-hour view of an ancient temple complex", "research vessel deck during an ocean storm",
-    "snowy forest cabin window with warm light inside", "space station cupola window overlooking Earth",
-    "macro volcanic crater lake with rising steam", "desert night sky with the Milky Way, long exposure",
-]
+_DUR_KELIMELER = {
+    "ve", "bir", "bu", "da", "de", "ki", "için", "çok", "gibi", "sonra", "önce", "kadar",
+    "daha", "olan", "olarak", "ise", "ne", "her", "şey", "şeyi", "ama", "fakat", "çünkü",
+    "ile", "tarafından", "yüzden", "rağmen", "kendi", "kendini", "insanlar", "insanın",
+    "the", "and", "with", "from", "that", "this",
+}
 _SAHNE_ACILARI = [
     "aerial view", "macro close-up", "surreal dreamscape composition", "historical archive photography",
     "wide cinematic establishing shot", "top-down flat lay", "low-angle hero shot", "drone tracking shot",
@@ -440,32 +431,48 @@ _SAHNE_ACILARI = [
 ]
 
 
-def sahne_promptlari(senaryo, konu):
-    """Her sahneye OZEL metin cumlesi + farkli mekan/aci + benzersiz seed.
+def _anahtar_kavramlar(cumle, ust_sinir=5):
+    """Cumleden gorsel anahtar kavramlari cikarir (stopword'ler elenir)."""
+    kelimeler = re.findall(r"[A-Za-zÇÖÜĞŞİıçöüğş]+", str(cumle or ""))
+    gorulen, out = set(), []
+    for w in kelimeler:
+        lw = w.lower()
+        if len(lw) < 4 or lw in _DUR_KELIMELER or lw in gorulen:
+            continue
+        gorulen.add(lw)
+        out.append(w)
+        if len(out) >= ust_sinir:
+            break
+    return out
 
-    Sabit karakter/oda tekrarı yok: her kare bolum metninden farkli bir cumleyi
-    gorsellestirir, mekan ve kamera acisi sahne numarasina gore degisir.
+
+def sahne_promptlari(senaryo, konu):
+    """Her sahne dogrudan o sahnedeki anlatim cumlesine/kavramlarina baglidir.
+
+    Rastgele mekan listesi yok: prompt, sahnenin cumlesi + anahtar kavramlari +
+    konudan turetilir; kamera acisi sahneye gore doner, seed benzersizdir.
+    Toplam 48 sahne (bolum basina 8; sahne basina ~11 sn, surekli zoom/pan).
     """
     prompts = []
     global_idx = 0
     for bi, b in enumerate(senaryo.get("bolumler") or []):
         cumleler = _cumleler(b.get("metin")) or [""]
-        adet = SAHNE_DAGILIM[bi] if bi < len(SAHNE_DAGILIM) else 4
+        adet = SAHNE_DAGILIM[bi] if bi < len(SAHNE_DAGILIM) else 8
         for si in range(adet):
-            # bolum metninden sahneye ozel farkli cumle sec (yayilmis aralik)
             ci = int(si * max(len(cumleler) - 1, 0) / max(adet - 1, 1)) if adet > 1 else 0
-            cumle = cumleler[min(ci, len(cumleler) - 1)][:170]
-            mekan = _SAHNE_MEKANLARI[global_idx % len(_SAHNE_MEKANLARI)]
+            cumle = cumleler[min(ci, len(cumleler) - 1)]
+            kavramlar = ", ".join(_anahtar_kavramlar(cumle)) or konu
             aci = _SAHNE_ACILARI[(global_idx * 5) % len(_SAHNE_ACILARI)]
-            seed = 1000 + global_idx * 137 + bi * 17
+            seed = 2000 + global_idx * 137 + bi * 17
             prompts.append({
-                "bolum": bi, "sira": si, "seed": seed, "mekan": mekan, "aci": aci,
+                "bolum": bi, "sira": si, "seed": seed, "aci": aci, "kavramlar": kavramlar,
                 "prompt": (
-                    f"Cinematic documentary still about {konu}. Unique scene #{global_idx + 1}: {mekan}. "
-                    f"Camera: {aci}. Chapter: {b.get('baslik')}. Visual beat from narration: {cumle}. "
-                    "Photorealistic, dramatic natural light, rich detail, completely different composition "
-                    "from every other scene, no text, no letters, no watermark, "
-                    "no people close-up faces, wide establishing composition")})
+                    f"Cinematic documentary still directly visualizing this narration moment about {konu}: "
+                    f"\"{cumle[:180]}\". Key visuals to include: {kavramlar}. "
+                    f"Camera: {aci}. Chapter: {b.get('baslik')}. "
+                    "Photorealistic, dramatic natural light, rich detail, subject-true composition "
+                    "derived only from the sentence above, no unrelated locations, "
+                    "no text, no letters, no watermark, no captions")})
             global_idx += 1
     return prompts
 
@@ -528,38 +535,48 @@ def _font(boyut, kalin=True):
     return ImageFont.load_default()
 
 
+def _kapak_basligi(baslik):
+    """Basliktan en fazla 3 kelimelik merak basligi (stopword'suz, ilk anlamli kelimeler)."""
+    kelimeler = [w.strip(" :!-") for w in str(baslik or "").split()]
+    anlamli = [w for w in kelimeler if w and w.lower() not in _DUR_KELIMELER] or kelimeler
+    return " ".join(anlamli[:3]).upper()
+
+
 def kapak_uret(baslik, prompt, cikti, env):
-    """16:9 YouTube kapagi: dramatik gorsel + buyuk CTR basligi (1280x720)."""
+    """AI kapak: konunun metaforu 1920x1080 uretilir, uzerine max 3 kelimelik baslik basilir."""
     ham = cikti + ".ham.jpg"
-    gorsel_uret(prompt, ham, env)
+    metafor_prompt = (
+        f"Extreme cinematic hero image visualizing the central visual metaphor of a documentary "
+        f"titled '{baslik}'. One dramatic focal subject, high-contrast cinematic lighting, "
+        "deep shadows, glowing rim light, photorealistic, awe and curiosity mood, "
+        "wide 16:9 composition with empty dark space on the left third for a title, no text, no letters")
+    gorsel_uret(metafor_prompt, ham, env, seed=777, force=True)
     from PIL import Image, ImageDraw, ImageFilter
     img = Image.open(ham).convert("RGB").resize((1280, 720), Image.LANCZOS)
     karanlik = Image.new("RGB", (1280, 720), (0, 0, 0))
-    img = Image.blend(img, karanlik, 0.25)
+    img = Image.blend(img, karanlik, 0.30)
     d = ImageDraw.Draw(img)
-    # alt degrade bant
-    for y in range(430, 720):
-        oran = (y - 430) / 290
-        d.line([(0, y), (1280, y)], fill=tuple(int(0 + (8 - 0) * oran) for _ in range(3)))
-    kelimeler = str(baslik or "").split()
-    satirlar, cur, f = [], "", _font(64)
+    # sol koyu degrade panel (baslik alani)
+    for x in range(0, 760):
+        oran = 1 - x / 760
+        d.line([(x, 0), (x, 720)], fill=tuple(int(6 * oran) for _ in range(3)))
+    baslik3 = _kapak_basligi(baslik)
+    kelimeler, satirlar, cur = baslik3.split(), [], ""
+    f = _font(88)
     for w in kelimeler:
         deneme = (cur + " " + w).strip()
-        if d.textlength(deneme, font=f) <= 1140 or not cur:
+        if d.textlength(deneme, font=f) <= 700 or not cur:
             cur = deneme
         else:
             satirlar.append(cur)
             cur = w
     if cur:
         satirlar.append(cur)
-    satirlar = satirlar[:3]
-    y = 720 - 40 - len(satirlar) * 78
-    for s in satirlar:
-        d.text((48, y), s.upper(), fill=(255, 255, 255), font=f,
-               stroke_width=7, stroke_fill=(0, 0, 0))
-        y += 78
-    d.rounded_rectangle([0, 0, 1280, 64], radius=0, fill=(178, 34, 34))
-    d.text((48, 32), "BELGESEL", fill=(255, 255, 255), font=_font(36), anchor="lm")
+    y = 250
+    for s in satirlar[:3]:
+        d.text((52, y), s, fill=(255, 255, 255), font=f,
+               stroke_width=10, stroke_fill=(0, 0, 0))
+        y += 104
     img.save(cikti, quality=92)
     return cikti
 
@@ -633,7 +650,7 @@ def video_renderle(sahneeler, bolum_baslangiclar, bolum_basliklari, mix_wav, cik
         if rel < 2.8 and abs(a - bolum_bas) < 0.05:
             kart = {"bolum": f"BÖLÜM {bi + 1}", "baslik": bolum_basliklari[bi]}
         if abs(a - bolum_bas) < 0.05 and 2.8 <= rel < 7.0:
-            altbant = {"baslik": bolum_basliklari[bi], "alt": "KAYIP FREKANS BELGESEL"}
+            altbant = {"baslik": bolum_basliklari[bi], "alt": "TWOD STUDYO · ÖZEL DOSYA"}
         kare = _kare_ciz(buyukler[idx], rel, dur, kart, altbant)
         if rel < 0.5 and idx > 0:
             onceki = _kare_temel(buyukler[idx - 1], max(sahneeler[idx - 1][2] - sahneeler[idx - 1][1] - 0.01, 0),
@@ -649,15 +666,99 @@ def video_renderle(sahneeler, bolum_baslangiclar, bolum_basliklari, mix_wav, cik
 
 
 def aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar):
-    satirlar = [f"{baslik} — {konu}", "",
-                "8 dakikayı aşan yatay belgesel anlatımı. Bölümler:",
-                ""]
+    """Profesyonel YouTube aciklamasi: 2 paragraf ozet + chapters + abone cagrisi."""
+    par1 = (f"{baslik} — {konu} üzerine nefes kesen bir yolculuk. "
+            "Bu belgeselde, gündemin yüzeyinde görünenin çok ötesine iniyor; kanıtların, "
+            "uzmanların ve sahadaki izlerin peşine düşerek hikâyenin perde arkasını aralıyoruz.")
+    par2 = ("Her bölümde yeni bir katman açılıyor: başlangıcın kökleri, çelişkili açıklamalar, "
+            "Türkiye için sonuçları ve geleceğe dair sorular. Son dakikaya kadar merakınızı "
+            "canlı tutacak sürükleyici bir anlatım sizleri bekliyor.")
+    satirlar = [par1, "", par2, "", "Bölümler:", ""]
     for i, (b, bas) in enumerate(zip(bolum_basliklari, baslangiclar), 1):
         dk = int(bas // 60)
         sn = int(bas % 60)
         satirlar.append(f"{dk:02d}:{sn:02d} Bölüm {i}: {b}")
-    satirlar += ["", "#belgesel #turkiye #bilim #tarih #kesif"]
+    satirlar += ["",
+                 "TwoD Studyo'ya abone olun; her hafta bilim, tarih ve gizem dolu "
+                 "belgesellerle karşınızda olalım. Düşüncelerinizi yorumlara yazmayı unutmayın!",
+                 "",
+                 "#belgesel #turkiye #bilim #tarih #kesif #gizem"]
     return "\n".join(satirlar)
+
+
+def seo_etiketleri_uret(baslik, konu, env=None, llm_fn=None):
+    """LLM ile konuya ozgu 15-20 SEO etiketi; olmazsa deterministik yedek liste."""
+    env = env or ig.load_env()
+    if llm_fn is None:
+        def llm_fn():
+            import requests as _rq
+            prompt = (f"'{baslik}' ({konu}) belgeseli icin YouTube SEO etiketi uret. "
+                      "Sadece JSON dondur: {\"etiketler\": [\"...\"]} 15-20 etiket, Turkce+Ingilizce karisik, "
+                      "buyuk/kucuk harf serbest, #Shorts ve spam YASAK.")
+            key = (env.get("GEMINI_API_KEY") or "").strip()
+            if key:
+                try:
+                    r = _rq.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+                                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                                 json={"contents": [{"parts": [{"text": prompt}]}],
+                                       "generationConfig": {"maxOutputTokens": 600, "temperature": 0.7}}, timeout=120)
+                    r.raise_for_status()
+                    t = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    s, e = t.find("{"), t.rfind("}")
+                    return (json.loads(t[s:e + 1]) or {}).get("etiketler") or []
+                except Exception as ex:
+                    print(f"  [seo] Gemini atlandi: {ex}", flush=True)
+            key = (env.get("GROQ_API_KEY") or "").strip()
+            if key:
+                for model in (env.get("GROQ_MODEL") or "llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+                    try:
+                        r = _rq.post("https://api.groq.com/openai/v1/chat/completions",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                     json={"model": model, "messages": [{"role": "user", "content": prompt}],
+                                           "temperature": 0.7, "max_tokens": 600}, timeout=120)
+                        r.raise_for_status()
+                        t = r.json()["choices"][0]["message"]["content"]
+                        s, e = t.find("{"), t.rfind("}")
+                        return (json.loads(t[s:e + 1]) or {}).get("etiketler") or []
+                    except Exception as ex:
+                        print(f"  [seo] Groq/{model} atlandi: {ex}", flush=True)
+            key = (env.get("CEREBRAS_API_KEY") or "").strip()
+            if key:
+                try:
+                    r = _rq.post("https://api.cerebras.ai/v1/chat/completions",
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                 json={"model": "llama-3.3-70b",
+                                       "messages": [{"role": "user", "content": prompt}],
+                                       "temperature": 0.7, "max_tokens": 600}, timeout=120)
+                    r.raise_for_status()
+                    t = r.json()["choices"][0]["message"]["content"]
+                    s, e = t.find("{"), t.rfind("}")
+                    return (json.loads(t[s:e + 1]) or {}).get("etiketler") or []
+                except Exception as ex:
+                    print(f"  [seo] Cerebras atlandi: {ex}", flush=True)
+            return []
+    try:
+        ham = llm_fn() or []
+    except Exception:
+        ham = []
+    temiz, gorulen = [], set()
+    for t in ham:
+        t = str(t).strip().lstrip("#")
+        if t and t.lower() != "shorts" and t.lower() not in gorulen:
+            gorulen.add(t.lower())
+            temiz.append(t)
+    if len(temiz) < 15:
+        yedek = ["belgesel", "turkiye", "bilim", "tarih", "kesif", "gizem", "turkce belgesel",
+                 "documentary", "turkey documentary", "science documentary", "psikoloji", "zihin",
+                 "bilinc", "beyin", "gece", "merak", "arastirma", "uzay", "teknoloji", "doga",
+                 "insan beyin", "ruya tabirleri", "uyku bilimi"] + _anahtar_kavramlar(konu, 8)
+        for t in yedek:
+            if t.lower() not in gorulen:
+                gorulen.add(t.lower())
+                temiz.append(t)
+            if len(temiz) >= 18:
+                break
+    return temiz[:20]
 
 
 # ---------------- ana akis ----------------
@@ -752,7 +853,9 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
     if yukle:
         sys.path.insert(0, HERE)
         import youtube_yukleyici as yt
-        sonuc_detay["yayin"] = yt.yukle_uzun(mp4, baslik, aciklama, thumbnail_path=kapak)
+        sonuc_detay["yayin"] = yt.yukle_uzun(mp4, baslik, aciklama,
+                                             etiketler=seo_etiketleri_uret(baslik, konu, env),
+                                             thumbnail_path=kapak)
         if (sonuc_detay["yayin"] or {}).get("durum") == "yuklendi":
             sonuc_detay["telegram_bildirimi"] = _telegram_bildir(
                 env, kapak, baslik, sonuc_detay["yayin"].get("url") or "")

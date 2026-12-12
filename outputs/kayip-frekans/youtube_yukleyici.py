@@ -229,6 +229,28 @@ def _belgesel_kilit_kontrol(baslik):
     return None
 
 
+def _ses_dogrula(video_path):
+    """Ses akisinin duyulabilir oldugunu volumedetect ile dogrular.
+
+    Donus: (okey_bool, mean_volume_db_veya_None). mean_volume <= -35 dB veya
+    ses akisi yoksa False: yukleme hicbir API'ye gitmeden kesilir (ses kilidi).
+    """
+    import shutil
+    import subprocess
+    ff = shutil.which("ffmpeg") or "ffmpeg"
+    try:
+        r = subprocess.run([ff, "-i", str(video_path), "-vn", "-af", "volumedetect", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=600)
+        cikis = (r.stderr or "") + (r.stdout or "")
+    except Exception as e:
+        return False, None, f"ffprobe/ffmpeg calistirilamadi: {e}"
+    m = re.search(r"mean_volume:\s*(-?[\d.]+)\s*dB", cikis)
+    if not m:
+        return False, None, "ses akisi bulunamadi (volumedetect ciktisi yok)"
+    deger = float(m.group(1))
+    return (deger > -35.0), deger, ""
+
+
 def yukle_uzun(video_path, baslik, aciklama="", etiketler=None, thumbnail_path=None, bolum_no=None):
     """Uzun format (belgesel) videosunu Shorts etiketi olmadan yukler.
 
@@ -250,6 +272,13 @@ def yukle_uzun(video_path, baslik, aciklama="", etiketler=None, thumbnail_path=N
         return {"durum": "atlandi", "neden": "YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN eksik"}
     if not video_path or not os.path.exists(str(video_path)):
         return {"durum": "hata", "hata": f"video bulunamadi: {video_path}"}
+    # Ses dogrulama kilidi: sessiz video API'ye hic gitmeden kesilir.
+    _ses_ok, _ses_db, _ses_not = _ses_dogrula(video_path)
+    print(f"youtube_yukleyici_uzun: ses dogrulama mean_volume={_ses_db} dB okey={_ses_ok}", flush=True)
+    if not _ses_ok:
+        return {"durum": "sessiz_reddedildi",
+                "neden": f"Ses dogrulanamadi (mean_volume={_ses_db} dB <= -35 dB veya ses yok); yukleme iptal edildi. {_ses_not}",
+                "mean_volume_db": _ses_db}
     try:
         from google.auth.transport.requests import Request as _Request
         from google.oauth2.credentials import Credentials
