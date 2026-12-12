@@ -123,7 +123,13 @@
     "18656111329020518"
   ],
   "yanitlanan_comment_ids": [],
-  "published_media_ids": [],
+  "published_media_ids": [
+    "18103140932389383",
+    "17921078139540388",
+    "17998332639116150",
+    "18117178948877992",
+    "17958836460341911"
+  ],
   "published_premieres": [
     {
       "dizi": "KAYIP FREKANS",
@@ -131,12 +137,48 @@
       "media_id": "Tm35E9r6vYE",
       "dosya": "bolum1_final.mp4",
       "platform": "youtube"
+    },
+    {
+      "dizi": "KAYIP FREKANS",
+      "bolum": 1,
+      "media_id": "18103140932389383",
+      "dosya": "son_bolum.mp4"
+    },
+    {
+      "dizi": "KAYIP FREKANS",
+      "bolum": 1,
+      "media_id": "17921078139540388",
+      "dosya": "son_bolum.mp4"
+    },
+    {
+      "dizi": "KAYIP FREKANS",
+      "bolum": 1,
+      "media_id": "17998332639116150",
+      "dosya": "son_bolum.mp4"
+    },
+    {
+      "dizi": "KAYIP FREKANS",
+      "bolum": 1,
+      "media_id": "18117178948877992",
+      "dosya": "son_bolum.mp4"
+    },
+    {
+      "dizi": "KAYIP FREKANS",
+      "bolum": 1,
+      "media_id": "17958836460341911",
+      "dosya": "son_bolum.mp4"
     }
   ],
   "series_status": {
     "KAYIP FREKANS": {
       "son_yayinlanan_bolum": 1,
-      "media_ids": []
+      "media_ids": [
+        "17921078139540388",
+        "17958836460341911",
+        "17998332639116150",
+        "18103140932389383",
+        "18117178948877992"
+      ]
     }
   },
   "son_islem": "topluluk_yenilendi",
