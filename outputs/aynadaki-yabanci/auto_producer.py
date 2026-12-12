@@ -992,6 +992,16 @@ def cast_sagla(state=None):
     except Exception:
         return []
     if st.get("cast"):
+        _degisti = False
+        for _ch in st["cast"]:
+            if "portrait" in _ch:
+                _ch.pop("portrait", None)
+                _degisti = True
+        if _degisti:
+            try:
+                ig.save_state(st, "cast_portre_temizlendi")
+            except Exception:
+                pass
         return st["cast"]
     prof = st.get("karakter_profili") or {}
     ana = prof.get("ana_karakter") or {}
@@ -999,12 +1009,11 @@ def cast_sagla(state=None):
     pal = st.get("sahne_paleti") or {}
     cast = [
         {"id": "mert", "name": ana.get("isim") or "Ana Karakter", "voice_role": "mert",
-         "elevenlabs_voice_id": None, "portrait": "assets/portraits/mert_alpha.png",
-         "rig_profile": pal.get("rig_profil_anahtari")},
+         "elevenlabs_voice_id": None, "rig_profile": pal.get("rig_profil_anahtari")},
         {"id": "bilinmeyen", "name": iki.get("isim") or "Bilinmeyen", "voice_role": "bilinmeyen",
-         "elevenlabs_voice_id": None, "portrait": "assets/portraits/bilinmeyen_alpha.png", "rig_profile": None},
+         "elevenlabs_voice_id": None, "rig_profile": None},
         {"id": "dis_ses", "name": "Dış Ses", "voice_role": "dis_ses",
-         "elevenlabs_voice_id": None, "portrait": None, "rig_profile": None},
+         "elevenlabs_voice_id": None, "rig_profile": None},
     ]
     st["cast"] = cast
     try:
@@ -1015,99 +1024,112 @@ def cast_sagla(state=None):
     return cast
 
 
-def _portreyi_seffaflastir(raw_path, out_path):
-    """Chroma-key arka planini temiz alpha maskeye cevirir (hedef yesil + despill + asindirma/feather).
+SAHNE_STIL = ("masterpiece 2D graphic novel thriller illustration, cinematic lighting, rich shadows, "
+              "expressive character art, cohesive scene composition, no split screen, no floating head")
 
-    Kose ornegi baskin yesilse hedef saf #00FF00 alinir (koyu sac/kiyafet fonla karismaz);
-    degilse kose ortalamasi kullanilir (eski uretimlerle uyum).
+_SAHNE_EYLEM = {
+    0: "wide establishing shot, the character seen from behind entering the space, tense stillness",
+    1: "the character discovers an important clue, shocked expression, leaning closer in dramatic light",
+    2: "over-the-shoulder view of the character reading a handwritten note close to camera, tense focus",
+    3: "the character in a panic reaction, hands raised, wide eyes, dramatic shadows, unseen threat presence",
+    4: "the character holding a smartphone, glowing phone screen lighting the face in darkness, anxious expression",
+    5: "the character frozen in a decisive moment facing a dark doorway, dramatic rim light, choice instant",
+}
+
+
+def _cast_tarifi(ch_id, prof):
+    if ch_id in ("mert", "dis_ses"):
+        a = prof.get("ana_karakter") or {}
+        return (f"{a.get('isim') or 'main character'}, {a.get('cinsiyet', '')} {a.get('yas_grubu', '')} character, "
+                f"{a.get('sac_stili', '')} {a.get('sac_rengi', '')} hair, {a.get('sakal_biyik', '')} beard, "
+                f"wearing {a.get('kiyafet_tipi', '')} {a.get('kiyafet_rengi', '')}, {a.get('aksesuar', '')}")
+    iki = prof.get("ikinci_karakter") or {}
+    return f"{iki.get('isim') or 'mysterious figure'}, {iki.get('gorunum_ozeti', '')}, {iki.get('rol', '')}"
+
+
+def _sahne_promptu(lin, prof, pal):
+    shot = lin.get("shot", 0)
+    eylem = _SAHNE_EYLEM.get(shot, "cinematic scene moment")
+    tarif = _cast_tarifi(lin.get("speaker") or "mert", prof)
+    mekan = pal.get("mekan_adi") or "dark cinematic interior"
+    atm = pal.get("atmosfer_efekti") or "yagmur"
+    return (f"{SAHNE_STIL}, {eylem}. Character in scene: {tarif}. "
+            f"Story beat: {str(lin.get('text', ''))[:110]}. Setting: {mekan}. Atmosphere: {atm}, single light source. "
+            "character fully integrated into the scene with natural shadows and lighting, "
+            "vertical full scene, no text, no watermark, no captions")
+
+
+def sahne_kareleri_sagla(lines, cast=None, atla=False):
+    """Her benzersiz shot icin tam sahne 2D grafik roman karesi uretir (assets/sahne/shot{n}.png).
+
+    Pollinations anahtar havuzu (gemini_bg) + sahneler arasi 2,5 sn koruma kullanilir.
+    Uretilemezse loglanir; render painterly arka plana duser.
     """
-    import numpy as _np
-    from PIL import Image, ImageFilter
-    im = Image.open(raw_path).convert("RGB")
-    arr = _np.asarray(im).astype(_np.float32)
-    corners = _np.array([arr[0, 0], arr[0, -1], arr[-1, 0], arr[-1, -1]], dtype=_np.float32)
-    bgc = corners.mean(axis=0)
-    # Hedef: gerceklesmis fonun kose rengi (flux koyu yesil degrade uretse bile yakalanir);
-    # saf #00FF00 hedefi koyu yesil fonu kaciriyordu.
-    hedef = bgc
-    dist = _np.sqrt(((arr - hedef) ** 2).sum(axis=2))
-    alpha = _np.clip((dist - 20.0) / 50.0, 0, 1)
-    # Despill: yari saydam kenar piksellerinde yesil tasma kirpilir (yalniz yesil fonlarda)
-    if bgc[1] > bgc[0] + 20 and bgc[1] > bgc[2] + 20:
-        r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-        arr[:, :, 1] = _np.where(alpha < 0.98, _np.minimum(g, _np.maximum(r, b) + 25.0), g)
-    rgba = _np.dstack([arr, alpha * 255]).astype(_np.uint8)
-    out = Image.fromarray(rgba, "RGBA")
-    a = out.split()[3]
-    a = a.filter(ImageFilter.MinFilter(3))            # 1px asindirma: ince yesil hale temizligi
-    a = a.filter(ImageFilter.GaussianBlur(1.2))       # yumusak kenar (anti-alias feather)
-    out.putalpha(a)
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    out.save(out_path)
-    return out_path
-
-
-def karakter_portreleri_sagla(cast, atla=False, force=False):
-    """Cast karakterleri icin Pollinations havuzundan portre uretir, alpha PNG kaydeder.
-
-    Var olan portreler atlanir; uretilemezse rig kukla ile devam edilir (hata firlatmaz).
-    """
+    import time as _time
     if atla:
-        print("Portre adimi atlandi (--portre-atla).")
-        return []
-    if not cast:
+        print("Sahne kare adimi atlandi (--sahne-atla).")
         return []
     sys.path.insert(0, SRC)
     try:
+        import bg_painterly as _bgp
         import gemini_bg as _gb
     except Exception as e:
-        print(f"UYARI: portre motoru yuklenemedi ({e}); rig kuklalar kullanilacak.")
+        print(f"UYARI: sahne motoru yuklenemedi ({e}); painterly arka planlarla devam ediliyor.")
         return []
     if not _gb.pollinations_keys():
-        print("UYARI: POLLINATIONS_API_KEY yok; portreler atlaniyor, rig kuklalar kullanilacak.")
+        print("UYARI: POLLINATIONS_API_KEY yok; tam sahne kareleri atlaniyor.")
         return []
     try:
-        prof = (ig.load_state().get("karakter_profili") or {})
+        _st = ig.load_state()
     except Exception:
-        prof = {}
+        _st = {}
+    prof = _st.get("karakter_profili") or {}
+    pal = _st.get("sahne_paleti") or {}
+    by_shot = {}
+    for ln in lines or []:
+        by_shot.setdefault(ln.get("shot", 0), ln)
+    out_dir = os.path.join(BASE, "assets", "sahne")
+    os.makedirs(out_dir, exist_ok=True)
     uretilen = []
-    for ch in cast:
-        if not ch.get("portrait"):
+    _son_ts = None
+    for shot in sorted(by_shot):
+        out_path = os.path.join(out_dir, f"shot{shot}.png")
+        if os.path.exists(out_path):
             continue
-        alpha_path = os.path.join(BASE, ch["portrait"])
-        if os.path.exists(alpha_path) and not force:
-            continue
-        if ch["id"] == "mert":
-            a = prof.get("ana_karakter") or {}
-            desc = (f"{a.get('cinsiyet', '')}, {a.get('yas_grubu', '')} age, {a.get('sac_stili', '')} hair, "
-                    f"{a.get('sakal_biyik', '')} beard, wearing {a.get('kiyafet_tipi', '')}, accessory {a.get('aksesuar', '')}")
-        elif ch["id"] == "bilinmeyen":
-            iki = prof.get("ikinci_karakter") or {}
-            desc = f"{iki.get('gorunum_ozeti', '')}, mysterious figure, role: {iki.get('rol', '')}"
-        else:
-            desc = "mysterious character"
-        prompt = ("2D graphic novel thriller character portrait, dark moody lighting, clean background, "
-                  f"head-and-shoulders portrait of {ch.get('name')}, {desc}, facing camera, "
-                  "isolated on solid bright green #00FF00 chroma key background, flat uniform green backdrop, "
-                  "even flat lighting on background, no gradient, no vignette, no shadow on background, "
-                  "upper body portrait, centered, highly detailed, no text")
-        raw_path = os.path.join(BASE, "assets", "portraits", f"{ch['id']}.png")
+        prompt = _sahne_promptu(by_shot[shot], prof, pal)
+        if _son_ts is not None and _time.time() - _son_ts < 2.5:
+            _time.sleep(2.5 - (_time.time() - _son_ts))
         try:
             data, src = _gb.gen_pollinations(prompt)
         except Exception as e:
-            print(f"Portre {ch['id']} uretilemedi ({e}); rig kukla kullanilacak.")
+            print(f"Sahne {shot} karesi uretilemedi ({e}); render painterly arka plana dusecek.")
             continue
-        os.makedirs(os.path.dirname(raw_path), exist_ok=True)
-        open(raw_path, "wb").write(data)
+        _son_ts = _time.time()
         try:
-            _portreyi_seffaflastir(raw_path, alpha_path)
-            uretilen.append(alpha_path)
-            print(f"Portre hazir: {alpha_path} ({src})")
+            import io as _io
+            from PIL import Image as _PILImage
+            im = _bgp.cover(_PILImage.open(_io.BytesIO(data)).convert("RGB"), 1080, 1920)
+            try:
+                im = _bgp.finish(im, seed=int(shot) * 13 + 3).convert("RGB")
+            except Exception:
+                pass
+            im.save(out_path)
+            uretilen.append(out_path)
+            print(f"Sahne karesi hazir: shot{shot} -> {out_path} ({src})")
         except Exception as e:
-            print(f"UYARI: portre seffaflastirilamadi {ch['id']} ({e}); ham gorsel: {raw_path}")
-        import time as _t
-        _t.sleep(2.5)
+            print(f"UYARI: sahne {shot} karesi kaydedilemedi ({e})")
     return uretilen
+
+
+def _senaryo_satirlari():
+    """Su anki senaryo satirlari: senaryo.json varsa o, yoksa builtin LINES."""
+    p = os.path.join(BASE, "senaryo.json")
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding="utf-8"))
+        except Exception:
+            pass
+    return _builtin_lines()
 
 
 def seri_profilini_sagla(seri_adi=None, groq=True):
@@ -1427,64 +1449,6 @@ def muzik_uret(bolum_no, prompt=None, atla=False):
     return out
 
 
-def arka_planlari_sagla(seri_adi=None, atla=False):
-    """Render'in kullanacagi AI arka planlarini yoksa gemini_bg.generate ile uretir.
-
-    Adlar render_episode.SHOT_BG'den okunur; zaten var olan AI dosyalari atlanir.
-    generate() asla dusurmez (painterly yedegi kaydeder); burada da guvenli sarmalanir.
-    Karakter animasyonu (dudak/kirpisma/nefes/kamera) render_episode tarafinda bu
-    arka planlarin uzerine bindirilmeye devam eder.
-    """
-    if atla:
-        print("Arka plan adimi atlandi (--bg-atla).")
-        return []
-    sys.path.insert(0, SRC)
-    try:
-        import bg_painterly as _bgp
-        import gemini_bg as _gb
-    except Exception as e:
-        print(f"UYARI: arka plan motoru yuklenemedi ({e}); painterly sahnelerle devam ediliyor.")
-        return []
-    names = []
-    try:
-        import re as _re
-        txt = open(os.path.join(SRC, "render_episode.py"), encoding="utf-8").read()
-        m = _re.search(r"SHOT_BG = \{(.*?)\n\}", txt, _re.S)
-        if m:
-            names = sorted(set(_re.findall(r'"(bg\d_[a-z]+)"', m.group(1))))
-    except Exception:
-        pass
-    if not names:
-        names = list(getattr(_gb, "EPISODE_PROMPTS", {}).keys())
-    bg_dir = _gb.BG_DIR
-    suffix = ""
-    try:
-        _pal = (ig.load_state().get("sahne_paleti") or {})
-        if _pal.get("mekan_adi"):
-            suffix = f" Setting: {_pal.get('mekan_adi')}, {_pal.get('atmosfer_efekti') or 'rain'} mood, single light source."
-    except Exception:
-        pass
-    uretilen = []
-    for n in names:
-        try:
-            mevcut = _bgp.find_ai_bg(n, bg_dir)
-        except Exception:
-            mevcut = None
-        if mevcut:
-            print(f"Arka plan hazir: {n} ({os.path.basename(mevcut)})")
-            continue
-        prompt = (_gb.EPISODE_PROMPTS.get(n)
-                  or f"dark cinematic 2D background scene {n}, rainy night, single light source") + suffix
-        print(f"Arka plan uretiliyor: {n} ...")
-        try:
-            p = _gb.generate(n, prompt)
-            uretilen.append(p)
-            print(f"Arka plan hazir: {n} -> {p}")
-        except Exception as e:
-            print(f"UYARI: {n} arka plan uretimi basarisiz ({e}); painterly yedegiyle devam ediliyor.")
-    return uretilen
-
-
 def main():
     ap = argparse.ArgumentParser(description="Otomatik Reels uretim hatty (ses+STT kapisi+render+kapak+yayin/onizleme)")
     ap.add_argument("--baslik", default=None, help="Kapak basligi (varsayilan: yeni senaryo basligi / KUTUDAN NE ÇIKTI?)")
@@ -1501,8 +1465,7 @@ def main():
     ap.add_argument("--sadece-profil", action="store_true",
                     help="Yalniz karakter_profili + sahne_paleti uret/guncelle ve cik")
     ap.add_argument("--stt-atla", action="store_true", help="STT/Whisper kapisini atla (sure kapisi yine uygulanir)")
-    ap.add_argument("--bg-atla", action="store_true", help="AI arka plan uretimini atla (painterly/mevcut dosyalar)")
-    ap.add_argument("--portre-atla", action="store_true", help="Cast portre uretimini atla (rig kukla kullanilir)")
+    ap.add_argument("--sahne-atla", "--bg-atla", dest="sahne_atla", action="store_true", help="Tam sahne kare uretimini atla")
     ap.add_argument("--atla-ses", action="store_true")
     ap.add_argument("--atla-render", action="store_true")
     ap.add_argument("--sadece-kapak", action="store_true", help="Ses/render atla, yalniz kapak uret")
@@ -1534,7 +1497,6 @@ def main():
     if not args.sadece_kapak:
         profil = seri_profilini_sagla(args.seri_adi, groq=not args.groq_atla)
         _cast = cast_sagla()
-        karakter_portreleri_sagla(_cast, atla=args.portre_atla)
         if profil:
             onceki["karakter_profili"] = {"ana_karakter": profil.get("ana_karakter") or {},
                                           "ikinci_karakter": profil.get("ikinci_karakter") or {}}
@@ -1550,7 +1512,7 @@ def main():
         print("UYARI: --atla-ses secildi; STT ve sure kapilari atlandi (mevcut timeline render edilecek).")
     mp4_path = os.path.join(BASE, args.cikti)
     if not args.sadece_kapak and not args.atla_render:
-        arka_planlari_sagla(args.seri_adi, atla=args.bg_atla)
+        sahne_kareleri_sagla(_senaryo_satirlari(), _cast, atla=args.sahne_atla)
         step([sys.executable, os.path.join(SRC, "render_episode.py"), "render", args.cikti],
              "2/4 Render (1080x1920 @60fps)")
 

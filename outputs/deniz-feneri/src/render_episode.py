@@ -127,64 +127,6 @@ def _tag_adi(speaker, fallback):
     return fallback
 
 
-_PORTRE_CACHE = {}
-
-
-def _portre_katmani(speaker):
-    """Cast portresi alpha PNG'sini (varsa) onbellekli dondurur; yoksa None (faz-1 altyapisi)."""
-    if speaker in _PORTRE_CACHE:
-        return _PORTRE_CACHE[speaker]
-    _PORTRE_CACHE[speaker] = None
-    try:
-        for _cand in (os.path.join(EP, "assets", "portraits", f"{speaker}_alpha.png"),
-                      os.path.join(EP, "assets", "chars", f"{speaker}_alpha.png"),
-                      os.path.join(EP, "assets", "chars", f"{speaker}.png")):
-            if os.path.exists(_cand):
-                _im = Image.open(_cand).convert("RGBA")
-                if _im.split()[3].getextrema()[0] < 250:  # gercekten alpha iceriyorsa kullan
-                    _PORTRE_CACHE[speaker] = _im
-                    break
-    except Exception:
-        pass
-    return _PORTRE_CACHE[speaker]
-
-def _portre_kaplama(portre, layer, piv, t=0.0, shot=0, freeze=False, konusmuyor=True, push=0.0):
-    """AI portresini kukla katmaninin ayni boyut/pivotuna animasyonlu yerlestirir.
-
-    Nefes: yavas dusey salinim (freeze'de yok) | Konusma: aktif seste hafif yanal salinim +
-    nabiz buyutme | Kamera: push ile orantili buyutme | Isik: sahne paleti tek-isik tint'i.
-    """
-    import math as _m
-    Wc, Hc = layer.size
-    im = portre.copy()
-    cw = im.width
-    ch = int(cw * 1.25)
-    if im.height > ch:
-        cy = int(im.height * 0.34)
-        top = max(0, min(cy - ch // 2, im.height - ch))
-        im = im.crop((0, top, cw, top + ch))
-    _a = im.split()[3]
-    try:
-        _isik = _hex_rgb((_durum().get("sahne_paleti") or {}).get("tek_isik_kaynagi_rengi"), (255, 217, 160))
-    except Exception:
-        _isik = (255, 217, 160)
-    _rgb = Image.blend(im.convert("RGB"), Image.new("RGB", im.size, _isik), 0.10)
-    im = _rgb.convert("RGBA")
-    im.putalpha(_a)
-    _pulse = 0.0 if (freeze or konusmuyor) else 0.012 * _m.sin(t * 10.5)
-    _buyut = (1.0 + 0.06 * float(push)) * (1.0 + _pulse)
-    hedef_h = max(50, int(Hc * 0.55 * _buyut))
-    _oran = hedef_h / max(1, im.height)
-    im = im.resize((max(1, int(im.width * _oran)), hedef_h), Image.LANCZOS)
-    canvas = Image.new("RGBA", (Wc, Hc), (0, 0, 0, 0))
-    _bob = 0.0 if freeze else _m.sin(2 * _m.pi * t / 3.4) * 5
-    _sway = 0.0 if (freeze or konusmuyor) else _m.sin(t * 8.3) * 2.5
-    _cx = int(piv[0] + _sway)
-    _cy = int(piv[1] - Hc * 0.22 + _bob)
-    canvas.alpha_composite(im, (_cx - im.width // 2, _cy - im.height // 2))
-    return canvas
-
-
 _GRADE_LAYER = None
 _GRADE_CACHED = False
 
@@ -382,6 +324,20 @@ for _name in ("bg1_room", "bg2_desk", "bg3_window", "bg4_door"):
     BG_SOURCE[_name] = _src
     print("BG", _name, _src, _im.size)
 
+# Faz-3 tam sahne kareleri (assets/sahne/shot{n}.png): varsa kukla yerine ana goruntu
+SAHNE_BIG = {}
+for _shot in range(6):
+    for _ext in (".png", ".jpg", ".jpeg", ".webp"):
+        _p = os.path.join(EP, "assets", "sahne", f"shot{_shot}{_ext}")
+        if os.path.exists(_p):
+            try:
+                SAHNE_BIG[_shot] = bgp.cover(Image.open(_p), int(W * 1.22), int(H * 1.22))
+                print("SAHNE", _shot, _p)
+            except Exception:
+                pass
+            break
+
+
 # shot -> (bg, focal_x 0..1, focal_y 0..1, push_in?)
 SHOT_BG = {
     0: ("bg3_window", 0.5, 0.55, True),  # dis ses: denizde sessizlik
@@ -394,6 +350,22 @@ SHOT_BG = {
 
 
 _BG_FRAME_CACHE = {}
+
+
+def _sahne_kare(shot, t, u):
+    """Tam sahne karesinde motion-comic kamera: push-in/pan + gerilimde mikro el kamerasi salinimi."""
+    big = SAHNE_BIG[shot]
+    bw, bh = big.size
+    span_x, span_y = bw - W, bh - H
+    zoom = 0.86 + 0.28 * float(u)
+    win_w, win_h = min(int(W / zoom * 1.22), bw), min(int(H / zoom * 1.22), bh)
+    _shake = 3.5 if shot == 3 else 1.2
+    _sx = math.sin(t * 13.7) * _shake + math.sin(t * 7.3) * _shake * 0.6
+    _sy = math.cos(t * 11.3) * _shake * 0.7
+    _pan = (float(u) - 0.5) * span_x * 0.08
+    x0 = int(clamp(span_x / 2 + _pan + _sx - win_w / 2, 0, bw - win_w))
+    y0 = int(clamp(span_y / 2 + _sy - win_h / 2, 0, bh - win_h))
+    return big.crop((x0, y0, x0 + win_w, y0 + win_h)).resize((W, H), Image.LANCZOS).convert("RGBA")
 
 
 def bg_frame(*a, **k):
@@ -952,6 +924,22 @@ def draw_frame(t):
     it = BY_SHOT[shot]
     pre_u = ease((t - SHOT_START[shot]) / max(it["pre"], .01)) if t < it["start"] else 1.0
     active = active_item(t)
+    if shot in SAHNE_BIG:
+        _bgname_s, _fxs, _fys, _pushs = SHOT_BG[shot]
+        _spans = max(SHOT_END[shot] - SHOT_START[shot], .01)
+        _us = clamp((t - SHOT_START[shot]) / _spans)
+        _ucam = ease(_us) if _pushs else 1 - ease(_us)
+        cv = _sahne_grade(_sahne_kare(shot, t, _ucam))
+        if shot != 0:
+            draw_title(cv, t)
+        if shot == 5:
+            draw_ab(cv, t, ease((t - (it["start"] - 0.25)) / 0.45))
+        monitor_flicker(cv, t, shot)
+        cv.alpha_composite(dust_layer(t))
+        _subs = subtitle_item(t)
+        if not (shot == 5 and _subs is not None and _subs is ITEMS[-1]):
+            draw_subtitle(cv, _subs, t)
+        return cv
     if shot == 4 and (t - SHOT_START[shot]) < 3.5:
         # Telsiz cagrisi ilk 3,5 sn (AGENTS 4.17: mesaj ekrani en fazla 3-4 sn); sonra bekci tepkisine kesilir
         bg_name4, fx4, fy4, _p4 = SHOT_BG[4]
@@ -973,35 +961,7 @@ def draw_frame(t):
     _hwf = [1.0, 1.14, 0.94][_si % 3]
     cv = bg_frame(bg_name, fx_s, fy_s, u_cam)
     # karakter
-    if shot in POSES:
-        if shot > 1 and (shot - 1) in POSES and t < it["start"]:
-            pose = pose_lerp(POSES[shot - 1], POSES[shot], pre_u)
-        else:
-            pose = POSES[shot]
-        freeze = shot == 5
-        # shot3 panik salinimi (eller acik kalir, yuze gitmez)
-        extra_r, extra_e = 0.0, 0.0
-        if shot == 3 and not freeze:
-            extra_r = math.sin(t * 2.3) * 10
-            extra_e = math.sin(t * 2.3 + .6) * 7
-        eyes_now = pose["eyes"]
-        brow_now = pose["brow"]
-        mouth = speaking(active, t) or ("closed" if freeze else ("OO" if shot == 3 and not active else "closed"))
-        br = 0.25 if freeze else breath_for(t, shot)
-        bob = 0.0 if freeze else math.sin(t * 2.1) * 3
-        tilt = pose["tilt"] if freeze else pose["tilt"] + math.sin(t * 0.7) * 1.3
-        buzz_shake = math.sin(t * 85) * 1.6 if abs(t - EVENTS["buzz"]) < 0.55 else 0.0
-        eo = 1.0 if freeze else eyes_open(t)
-        layer, piv = draw_mert(head_w=int(pose["hw"] * _hwf), mouth=mouth, eyes=eyes_now, brow=brow_now,
-                               gaze=pose["gaze"], tilt=tilt, breath=br,
-                               armL=pose["armL"], armR=pose["armR"] + extra_r, elbowL=pose["elbowL"],
-                               elbowR=pose["elbowR"] + extra_e, prop=pose["prop"],
-                               hand_over_mouth=pose["hom"], eyes_open=eo, profile=(_RIG_KEY or "fenerci"), pal_override=_RIG_PAL)
-        _port = _portre_katmani("mert")
-        if _port is not None:
-            layer = _portre_kaplama(_port, layer, piv, t=t, shot=shot, freeze=freeze, konusmuyor=(mouth == "closed"), push=u_time)
-        nx, ny = pose["neck"]
-        cv.alpha_composite(layer, (int(nx - piv[0] + buzz_shake), int(ny - piv[1] + bob)))
+    pass  # Faz-3: geometrik kukla kaldirildi; karakter tam sahne karesinin icindedir
     # aksesuarlar (yeni viral kurgu: 0 dis ses / 1 el yazisi sok / 2 not close-up / 3 panik / 5 final)
     if shot == 0:
         draw_clock_chip(cv, t)

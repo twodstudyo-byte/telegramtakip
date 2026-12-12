@@ -21,7 +21,7 @@
     "A": "Bölüm 2-A: Mert kutuyu açar. İçinden çıkan şey, 10 yıl sonraki Mert'in uyarısıdır... ama kapıdakiler artık içeri girmiştir.",
     "B": "Bölüm 2-B: Mert kapıyı kilitler ve saklanır. Kapı kolu iner, kilit zorlanır... içeriden bir ses fısıldar: Aç artık."
   },
-  "son_islem": "cast_uretildi",
+  "son_islem": "cast_portre_temizlendi",
   "published_media_ids": [
     "18143061613652559",
     "18656534188011238",
@@ -107,7 +107,7 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-12T09:14:59",
+  "son_guncelleme": "2026-12-12T09:28:02",
   "karakter_profili": {
     "ana_karakter": {
       "isim": "Kerem",
@@ -146,7 +146,6 @@
       "name": "Kerem",
       "voice_role": "mert",
       "elevenlabs_voice_id": null,
-      "portrait": "assets/portraits/mert_alpha.png",
       "rig_profile": "pijama"
     },
     {
@@ -154,7 +153,6 @@
       "name": "Amir",
       "voice_role": "bilinmeyen",
       "elevenlabs_voice_id": null,
-      "portrait": "assets/portraits/bilinmeyen_alpha.png",
       "rig_profile": null
     },
     {
@@ -162,7 +160,6 @@
       "name": "Dış Ses",
       "voice_role": "dis_ses",
       "elevenlabs_voice_id": null,
-      "portrait": null,
       "rig_profile": null
     }
   ]
