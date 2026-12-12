@@ -1,5 +1,14 @@
 {
-  "islenen_konular": [],
-  "kayitlar": [],
-  "updated_at": null
+  "islenen_konular": [
+    "Uyku ve Rüyaların Gizemi"
+  ],
+  "kayitlar": [
+    {
+      "konu": "Uyku ve Rüyaların Gizemi",
+      "baslik": "Uykunun ve Rüyaların Gizemi: Zihnin Karanlık Koridorları",
+      "kategori": "bilim",
+      "secim_at": "2026-12-12T15:27:25"
+    }
+  ],
+  "updated_at": "2026-12-12T15:27:25"
 }

@@ -14,14 +14,15 @@
     "B": "Kapiyi acip gelenle yuzles"
   },
   "oylar": {
-    "A": 1,
+    "A": 2,
     "B": 0
   },
-  "toplam_yorum": 1,
+  "toplam_yorum": 2,
   "gecersiz_sayisi": 0,
   "kazanan": null,
   "kullanici_oylari": {
-    "instagram:ayas.cngz": "A"
+    "instagram:ayas.cngz": "A",
+    "youtube:CengizAyas-l2b": "A"
   },
   "bolum2_dallari": {
     "A": "Bölüm 2-A: Sinan telsizi kapatıp arka sokağa kaçar; ama frekans artık kafasının içinde çalmaktadır — yarının cinayeti değişmeye başlamış, şüphe büyümektedir.",
@@ -120,7 +121,8 @@
     "18130381057807040",
     "18151737664563929",
     "18174673489483554",
-    "18656111329020518"
+    "18656111329020518",
+    "UgwAg6_mBtFZ1YsBRcJ4AaABAg"
   ],
   "yanitlanan_comment_ids": [],
   "published_media_ids": [
@@ -182,5 +184,5 @@
     }
   },
   "son_islem": "topluluk_yenilendi",
-  "son_guncelleme": "2026-12-12T15:13:09"
+  "son_guncelleme": "2026-12-12T15:39:07"
 }
