@@ -99,7 +99,15 @@ def main():
         def log_message(self, *a):
             pass
 
-    server = HTTPServer((host, port), H)
+    # Redirect URI http://127.0.0 biciminde olabilir; bind icin tam adres gerekir (OAuth parametresi degismez)
+    bind_host = "127.0.0.1" if host in ("127.0.0", "localhost", "") else host
+    try:
+        server = HTTPServer((bind_host, port), H)
+    except OSError as e:
+        print(f"HATA: yerel sunucu {bind_host}:{port} acilamadi ({e}).")
+        print("Port dolu/yetki sorunu olabilir. TikTok uygulama ayarlarindaki Redirect URI ile ayni degeri")
+        print("TIKTOK_REDIRECT_URI=http://127.0.0.1:8765 olarak .env'e yazip (uygulama ayarinda da ayni adresi kaydedin) tekrar deneyin.")
+        return 1
     server.timeout = 240
     print(f"Yerel callback bekleniyor: {redirect_uri} (port {port}, 240 sn)...")
     try:

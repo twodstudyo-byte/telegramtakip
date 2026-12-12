@@ -72,7 +72,13 @@ def main():
              or getattr(InstalledAppFlow, "from_client_config"))
     flow = _make(info, SCOPES)
     print("Tarayicida Google onay penceresi aciliyor... onayi verin.")
-    creds = flow.run_local_server(port=0)
+    try:
+        creds = flow.run_local_server(port=0, timeout_seconds=600)
+    except TypeError:
+        creds = flow.run_local_server(port=0)
+    except Exception as e:
+        print(f"HATA: onay tamamlanamadi ({e}). Tekrar calistirip tarayicidan onay verin.")
+        return 1
     rtok = creds.refresh_token or ""
     if not rtok:
         print("HATA: refresh token alinamadi (onay sirasinda offline access istenmis olmali).")
