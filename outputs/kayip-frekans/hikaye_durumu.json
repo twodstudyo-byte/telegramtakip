@@ -14,13 +14,15 @@
     "B": "Kapiyi acip gelenle yuzles"
   },
   "oylar": {
-    "A": 0,
+    "A": 1,
     "B": 0
   },
-  "toplam_yorum": 0,
+  "toplam_yorum": 1,
   "gecersiz_sayisi": 0,
   "kazanan": null,
-  "kullanici_oylari": {},
+  "kullanici_oylari": {
+    "instagram:ayas.cngz": "A"
+  },
   "bolum2_dallari": {
     "A": "Bölüm 2-A: Sinan telsizi kapatıp arka sokağa kaçar; ama frekans artık kafasının içinde çalmaktadır — yarının cinayeti değişmeye başlamış, şüphe büyümektedir.",
     "B": "Bölüm 2-B: Sinan kapıyı açar; karşısında Komiser Zeynep durur. Zeynep onu tutuklamak için değil, yarın gece gerçekleşecek cinayeti birlikte önlemek için gelmiştir."
@@ -109,7 +111,17 @@
       "model": "eleven_v3"
     }
   },
-  "islenen_comment_ids": [],
+  "islenen_comment_ids": [
+    "17958790110280228",
+    "17986864692128910",
+    "18036097106682087",
+    "18077064782494876",
+    "18112083107194691",
+    "18130381057807040",
+    "18151737664563929",
+    "18174673489483554",
+    "18656111329020518"
+  ],
   "yanitlanan_comment_ids": [],
   "published_media_ids": [],
   "published_premieres": [
@@ -126,5 +138,7 @@
       "son_yayinlanan_bolum": 1,
       "media_ids": []
     }
-  }
+  },
+  "son_islem": "topluluk_yenilendi",
+  "son_guncelleme": "2026-12-12T15:13:09"
 }
