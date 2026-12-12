@@ -1,15 +1,13 @@
 {
   "pending": {
-    "folder": "outputs/kayip-frekans",
-    "mp4": "data/media_tmp/son_bolum.mp4",
-    "kapak": "data/media_tmp/son_kapak.jpg",
+    "folder": "/home/runner/work/telegramtakip/telegramtakip/outputs/kayip-frekans",
+    "mp4": "/home/runner/work/telegramtakip/telegramtakip/outputs/kayip-frekans/bolum1_final.mp4",
+    "kapak": "/home/runner/work/telegramtakip/telegramtakip/outputs/kayip-frekans/kapak.jpg",
     "seri_adi": "KAYIP FREKANS",
     "seri_no": 1,
     "bolum_no": 1,
     "baslik": "GELECEKTEN ANONS MU?",
-    "created_at": "2026-12-12T16:17:53",
-    "expires_at": "2026-12-12T18:17:53",
-    "kurtarma": "producer_son_medya",
-    "durum": "bekliyor"
+    "created_at": "2026-12-12T13:52:12",
+    "expires_at": "2026-12-12T15:52:12"
   }
 }
