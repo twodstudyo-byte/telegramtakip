@@ -480,20 +480,12 @@ def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
         _fy1 = min(H, int((_fy + _fh - y0) * H / wh))
         mx0 = max(0, mx0); my0 = max(0, my0); mx1 = min(W, mx1)
         if mx1 - mx0 > 10 and _fy1 - my0 > 14:
-            _dy = int(17 * amp)
+            _dy = int(6 * amp)
             _cy0 = my1 - max(4, int((my1 - my0) * 0.25))
             if _fy1 - _cy0 > 8 and _dy > 1:
                 _cene = cv.crop((mx0, _cy0, mx1, _fy1))
                 _yumusak_yapistir(cv, _cene, mx0, _cy0 + _dy)
-            _ew = max(8, int((mx1 - mx0) * 0.62))
-            _eh = max(4, int((my1 - my0) * (0.35 + 0.85 * amp)))
-            _cxm = (mx0 + mx1) // 2
-            _cym = (my0 + my1) // 2
-            _golge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            _gd = ImageDraw.Draw(_golge)
-            _gd.ellipse([_cxm - _ew // 2, _cym - _eh // 2, _cxm + _ew // 2, _cym + _eh // 2],
-                        fill=(24, 9, 9, int(235 * min(1.0, amp + 0.15))))
-            cv.alpha_composite(_golge.filter(ImageFilter.GaussianBlur(3)))
+            pass  # Faz-6b: siyah agiz golgesi kaldirildi (yalniz hafif jaw warp)
     if blink > 0.05 and not freeze:
         _ten = yuz.get("ten", (214, 164, 128))
         for _g in yuz["gozler"]:
@@ -913,12 +905,13 @@ def draw_subtitle(cv, it, t, y0=1460):
     text_w = max((d.textlength(ln, font=f) for ln in lines), default=0)
     pill_x0 = max(24, int((W - text_w) / 2 - 30))
     pill_x1 = min(W - 24, int((W + text_w) / 2 + 30))
-    # konusmacı etiketi (hapin sol ustunde)
-    tag_txt, tag_col = _tag_adi(it["speaker"], SPEAKER_TAG.get(it["speaker"], (str(it["speaker"]).upper(), (140, 140, 140))))
-    tf = font(23, False)
-    tw = d.textlength(tag_txt, font=tf) + 26
-    d.rounded_rectangle([pill_x0 + 6, pill_y0 - 46, pill_x0 + 6 + tw, pill_y0 - 8], radius=16, fill=tag_col + (245,))
-    d.text((pill_x0 + 6 + tw / 2, pill_y0 - 27), tag_txt, fill=(255, 255, 255), font=tf, anchor="mm")
+    # konusmacı etiketi (hapin sol ustunde) — final karar sahnesinde (shot5) gizlenir
+    if it.get("shot") != 5:
+        tag_txt, tag_col = _tag_adi(it["speaker"], SPEAKER_TAG.get(it["speaker"], (str(it["speaker"]).upper(), (140, 140, 140))))
+        tf = font(23, False)
+        tw = d.textlength(tag_txt, font=tf) + 26
+        d.rounded_rectangle([pill_x0 + 6, pill_y0 - 46, pill_x0 + 6 + tw, pill_y0 - 8], radius=16, fill=tag_col + (245,))
+        d.text((pill_x0 + 6 + tw / 2, pill_y0 - 27), tag_txt, fill=(255, 255, 255), font=tf, anchor="mm")
     # cam hap (glass): yukseklik satir sayisina gore dinamik
     d.rounded_rectangle([pill_x0, pill_y0, pill_x1, pill_y1], radius=min(59, pill_h // 2), fill=(10, 12, 18, 165),
                         outline=(255, 255, 255, 70), width=2)
