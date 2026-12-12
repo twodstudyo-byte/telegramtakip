@@ -153,6 +153,38 @@ def izleme_kaydet_ve_gonder(folder, mp4, kapak, seri_adi=None, seri_no=1, bolum_
     return state["pending"]
 
 
+def _coklu_platform_yayinla(pend):
+    """IG yayini sonrasi YouTube Shorts + TikTok yuklemesi; ozet sozlugu doner (asla hata firlatmaz)."""
+    sonuc = {"youtube": {"durum": "atlandi", "neden": "modul yok"}, "tiktok": {"durum": "atlandi", "neden": "modul yok"}}
+    folder = pend.get("folder") or BASE
+    baslik = pend.get("baslik") or "KAYIP FREKANS"
+    aciklama = f"{baslik} #Shorts #gerilim #interaktif #twodstudyo"
+    for ad, dosya in (("youtube", "youtube_yukleyici.py"), ("tiktok", "tiktok_yukleyici.py")):
+        try:
+            import importlib.util as _ilu
+            _p = os.path.join(folder, dosya)
+            if not os.path.exists(_p):
+                continue
+            _spec = _ilu.spec_from_file_location(f"cp_{ad}", _p)
+            _m = _ilu.module_from_spec(_spec)
+            _spec.loader.exec_module(_m)
+            sonuc[ad] = _m.yukle(pend.get("mp4"), baslik, aciklama)
+        except Exception as e:
+            sonuc[ad] = {"durum": "hata", "hata": f"{type(e).__name__}: {str(e)[:220]}"}
+    return sonuc
+
+
+def _yayin_ozeti_satiri(ad, s):
+    s = s or {}
+    d = s.get("durum", "?")
+    if d == "yuklendi":
+        hedef = s.get("url") or s.get("publish_id") or ""
+        return f"{ad}: ✓ {hedef}".strip()
+    if d == "atlandi":
+        return f"{ad}: atlandi ({s.get('neden') or 'anahtar yok'})"
+    return f"{ad}: hata ({s.get('hata') or s.get('neden') or 'bilinmiyor'})"
+
+
 def publish_pending(cfg):
     state = load_pending()
     pend = state.get("pending")
@@ -173,8 +205,13 @@ def publish_pending(cfg):
             permalink = node.get("permalink", "")
     except Exception:
         pass
+    coklu = {"youtube": {"durum": "atlandi", "neden": "IG yayini gerceklesmedi"},
+             "tiktok": {"durum": "atlandi", "neden": "IG yayini gerceklesmedi"}}
+    if mid and not (r or {}).get("dry_run"):
+        coklu = _coklu_platform_yayinla(pend)
     hist = state.get("history") or []
-    hist.append({**pend, "media_id": mid, "permalink": permalink, "yayin_at": datetime.now().isoformat(timespec="seconds")})
+    hist.append({**pend, "media_id": mid, "permalink": permalink,
+                 "yayin_at": datetime.now().isoformat(timespec="seconds"), "coklu_platform": coklu})
     state["history"] = hist
     state.pop("pending", None)
     save_pending(state)
@@ -204,6 +241,16 @@ def publish_pending(cfg):
             json.dump(hd, open(hp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     except Exception as e:
         print("durum guncelleme hata:", e, flush=True)
+    try:
+        if cfg.get("token") and cfg.get("admin"):
+            _ig_satir = f"✓ {permalink}" if permalink else (f"✓ {mid}" if mid else "atlandı (kuru çalışma)")
+            send_message(cfg, cfg["admin"],
+                         "Yayın özeti:\n"
+                         f"• Instagram: {_ig_satir}\n"
+                         f"• {_yayin_ozeti_satiri('YouTube Shorts', coklu.get('youtube'))}\n"
+                         f"• {_yayin_ozeti_satiri('TikTok', coklu.get('tiktok'))}")
+    except Exception:
+        pass
     return mid, permalink
 
 
