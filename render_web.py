@@ -87,6 +87,33 @@ bir dakikalar icinde suresi dolabilir; token degisimi sunucuda yapilmalidir.</p>
 </table></body></html>"""
 
 
+_MEDIA_UZANTILAR = (".mp4", ".jpg", ".jpeg", ".png", ".mov", ".webp")
+
+
+def _media_kokleri():
+    _ks = [os.path.join(_HERE, "data", "media_tmp"), os.path.join(_HERE, "outputs", "kayip-frekans")]
+    _out = os.path.join(_HERE, "outputs")
+    try:
+        for _n in sorted(os.listdir(_out)):
+            _p = os.path.join(_out, _n)
+            if os.path.isdir(_p) and _p not in _ks:
+                _ks.append(_p)
+    except Exception:
+        pass
+    return _ks
+
+
+def _media_bul(ad):
+    if "/" in ad or ".." in ad:
+        return None
+    if os.path.splitext(ad)[1].lower() not in _MEDIA_UZANTILAR:
+        return None
+    for _kok in _media_kokleri():
+        if os.path.exists(os.path.join(_kok, ad)):
+            return (_kok, ad)
+    return None
+
+
 try:
     from flask import Flask
 
@@ -126,6 +153,14 @@ try:
         from flask import request as _req
         return _Resp(_callback_html(dict(_req.args)), mimetype="text/html; charset=utf-8")
 
+    @app.route("/media/<path:dosya>")
+    def media_servis(dosya):
+        from flask import abort, send_from_directory
+        _bul = _media_bul(dosya)
+        if not _bul:
+            abort(404)
+        return send_from_directory(_bul[0], _bul[1], conditional=True)
+
     def serve():
         port = int(os.environ.get("PORT", "10000"))
         app.run(host="0.0.0.0", port=port)
@@ -155,6 +190,41 @@ except ImportError:  # Flask yoksa stdlib yedegi
                     return
                 self.send_response(404)
                 self.end_headers()
+                return
+            if _yol.startswith("/media/"):
+                _ad = _yol[len("/media/"):]
+                _bul = _media_bul(_ad)
+                if not _bul:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                _kok, _ad2 = _bul
+                _tam = os.path.join(_kok, _ad2)
+                _boyut = os.path.getsize(_tam)
+                _bas, _son, _kodu = 0, _boyut - 1, 200
+                _rang = (self.headers.get("Range") or "").strip()
+                if _rang.startswith("bytes="):
+                    try:
+                        _parca = _rang[6:].split(",")[0]
+                        _a, _b = _parca.split("-")
+                        _bas = int(_a) if _a else 0
+                        _son = int(_b) if _b else _boyut - 1
+                        _kodu = 206
+                    except Exception:
+                        _bas, _son, _kodu = 0, _boyut - 1, 200
+                _son = min(_son, _boyut - 1)
+                with open(_tam, "rb") as _f:
+                    _f.seek(_bas)
+                    body = _f.read(_son - _bas + 1)
+                _ct = "video/mp4" if _ad2.lower().endswith(".mp4") else "application/octet-stream"
+                self.send_response(_kodu)
+                self.send_header("Content-Type", _ct)
+                self.send_header("Accept-Ranges", "bytes")
+                if _kodu == 206:
+                    self.send_header("Content-Range", f"bytes {_bas}-{_son}/{_boyut}")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             if _yol in ("/terms", "/privacy", "/callback"):
                 if _yol == "/terms":

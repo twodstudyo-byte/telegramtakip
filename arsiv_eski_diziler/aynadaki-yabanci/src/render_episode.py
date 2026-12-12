@@ -474,18 +474,7 @@ def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
         return (int((bx0 - x0) * W / ww), int((by0 - y0) * H / wh),
                 int((bx1 - x0) * W / ww), int((by1 - y0) * H / wh))
 
-    if amp > 0.03 and not freeze:
-        mx0, my0, mx1, my1 = _cev(yuz["agiz"])
-        _fx, _fy, _fw, _fh = yuz["yuz"]
-        _fy1 = min(H, int((_fy + _fh - y0) * H / wh))
-        mx0 = max(0, mx0); my0 = max(0, my0); mx1 = min(W, mx1)
-        if mx1 - mx0 > 10 and _fy1 - my0 > 14:
-            _dy = int(6 * amp)
-            _cy0 = my1 - max(4, int((my1 - my0) * 0.25))
-            if _fy1 - _cy0 > 8 and _dy > 1:
-                _cene = cv.crop((mx0, _cy0, mx1, _fy1))
-                _yumusak_yapistir(cv, _cene, mx0, _cy0 + _dy)
-            pass  # Faz-6b: siyah agiz golgesi kaldirildi (yalniz hafif jaw warp)
+    pass  # Faz-final: jaw-warp kaldirildi (net 2D; yalniz blink + kamera)
     if blink > 0.05 and not freeze:
         _ten = yuz.get("ten", (214, 164, 128))
         for _g in yuz["gozler"]:

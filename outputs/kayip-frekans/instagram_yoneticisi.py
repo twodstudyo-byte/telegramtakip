@@ -640,11 +640,79 @@ def _multipart_post(url, fields, file_path, file_field="file"):
         return r.read().decode("utf-8", "replace").strip()
 
 
-def gecici_https_yukle(dosya_yolu, dene=("0x0.st", "catbox")):
-    """Dosyayi gecici HTTPS host'a yukler, herkese acik URL dondurur (0x0.st -> catbox fallback)."""
+def _render_base_url():
+    return (os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+
+
+def _gh_repo_ve_token():
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    if repo.count("/") == 1 and token:
+        return repo, token
+    if not token:
+        return None
+    try:
+        import shutil as _sh
+        import subprocess as _sp
+        _git = _sh.which("git")
+        if _git:
+            _r = _sp.run([_git, "remote", "get-url", "origin"], cwd=BASE,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            import re as _re2
+            _m = _re2.search(r"github\.com[:/]([^/\s]+/[^/\s.]+)", _r.stdout or "")
+            if _m:
+                return _m.group(1), token
+    except Exception:
+        pass
+    return None
+
+
+def _githuba_yukle(dosya_yolu, repo, token):
+    """Dosyayi depodaki data/media_tmp/ altina yazar; ham (raw) URL dondurur."""
+    import base64 as _b64
+    ad = os.path.basename(dosya_yolu)
+    path = f"data/media_tmp/{ad}"
+    branch = (os.environ.get("GITHUB_REF_NAME") or "main").strip() or "main"
+    api = f"https://api.github.com/repos/{repo}/contents/{path}"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "User-Agent": "Mozilla/5.0 bolum1-studio/1.0"}
+    sha = None
+    try:
+        req = urllib.request.Request(f"{api}?ref={branch}", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=60) as r:
+            sha = json.loads(r.read()).get("sha")
+    except Exception:
+        pass
+    body = {"message": f"otomat: gecici medya {ad}",
+            "content": _b64.b64encode(open(dosya_yolu, "rb").read()).decode("utf-8"),
+            "branch": branch}
+    if sha:
+        body["sha"] = sha
+    req = urllib.request.Request(api, data=json.dumps(body).encode("utf-8"), headers=headers, method="PUT")
+    with urllib.request.urlopen(req, timeout=300) as r:
+        json.loads(r.read())
+    return f"https://raw.githubusercontent.com/{repo}/{branch}/{path}"
+
+
+def gecici_https_yukle(dosya_yolu, dene=("selfhost", "0x0.st", "catbox")):
+    """Medyayi herkese acik URL'e cevirir: once kendi altyapi (Render/GitHub medya klasoru), sonra gecici hostlar."""
     errs = []
     for host in dene:
         try:
+            if host == "selfhost":
+                _base = _render_base_url()
+                _ad = os.path.basename(dosya_yolu)
+                if _base and os.environ.get("RENDER") and os.path.exists(dosya_yolu):
+                    print(f"YUKLENDI (selfhost): {_base}/media/{_ad}")
+                    return f"{_base}/media/{_ad}"
+                _rt = _gh_repo_ve_token()
+                if _rt:
+                    _url = _githuba_yukle(dosya_yolu, _rt[0], _rt[1])
+                    if _url:
+                        print(f"YUKLENDI (github-media): {_url}")
+                        return _url
+                errs.append("selfhost: RENDER/GITHUB_TOKEN erisimi yok veya GitHub yukleme basarisiz")
+                continue
             if host == "0x0.st":
                 txt = _multipart_post("https://0x0.st", {}, dosya_yolu, "file")
             else:
@@ -658,7 +726,6 @@ def gecici_https_yukle(dosya_yolu, dene=("0x0.st", "catbox")):
         except Exception as e:
             errs.append(f"{host}: {e}")
     raise RuntimeError("Gecici yukleme basarisiz:\n  " + "\n  ".join(errs))
-
 
 def graph_post(cfg, path, params):
     ver = cfg.get("api_version") or "v21.0"
