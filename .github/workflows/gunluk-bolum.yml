@@ -34,6 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   CEREBRAS_API_KEY: ${{ secrets.CEREBRAS_API_KEY }}
   SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
   MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
@@ -103,7 +104,7 @@ jobs:
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
-          git add data/replied_comments.json outputs/kayip-frekans/assets/sahne/ 2>/dev/null || true
+          git add data/replied_comments.json data/onay_bekleyen.json outputs/kayip-frekans/assets/sahne/ 2>/dev/null || true
           git add outputs/kayip-frekans/hikaye_durumu.json outputs/kayip-frekans/kartlar.json outputs/kayip-frekans/stt_raporu.json outputs/kayip-frekans/son_uretim.json outputs/kayip-frekans/groq_senaryo_bolum*.json || true
           if git diff --cached --quiet; then
             echo "Kaydedilecek durum degisikligi yok."

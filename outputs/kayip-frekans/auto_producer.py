@@ -1428,9 +1428,11 @@ def yayin_sonrasi_guncelle(r, bolum_no, seri_adi, dosya_adi, meta):
 
 
 def son_uretim_yaz(bolum_no, seri_adi, baslik, mp4, kapak, mod):
+    _kok = os.path.dirname(os.path.dirname(BASE)) if os.path.basename(os.path.dirname(BASE)) == "outputs" else BASE
     data = {"bolum_no": int(bolum_no), "seri_adi": seri_adi, "baslik": baslik,
             "mp4": os.path.basename(mp4) if mp4 else None,
             "kapak": os.path.basename(kapak) if kapak else None, "mod": mod,
+            "dizi_klasoru": os.path.relpath(BASE, _kok).replace("\\", "/"),
             "sure": _timeline_oku().get("total")}
     path = os.path.join(BASE, "son_uretim.json")
     try:

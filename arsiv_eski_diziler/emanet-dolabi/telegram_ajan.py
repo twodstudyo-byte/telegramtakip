@@ -112,8 +112,53 @@ def get_updates(cfg, offset, timeout=25):
     return r.json().get("result") or []
 
 
-# ---------------- onay (pending) durumu ----------------
-def load_pending():
+# ---------------- onay (pending) durumu: yerel dosya + GitHub deposu (kalici) ----------------
+_ONAY_REMOTE_PATH = "data/onay_bekleyen.json"
+_ONAY_SHA = {"sha": None}
+
+
+def _gh_repo():
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    if repo.count("/") == 1:
+        return repo
+    try:
+        import shutil as _sh
+        import subprocess as _sp
+        _git = _sh.which("git")
+        if _git:
+            _r = _sp.run([_git, "remote", "get-url", "origin"], cwd=PROJECT_ROOT,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+            _m = re.search(r"github\.com[:/]([^/\s]+/[^/\s.]+)", _r.stdout or "")
+            if _m:
+                return _m.group(1)
+    except Exception:
+        pass
+    return ""
+
+
+def _gh_branch():
+    return (os.environ.get("GITHUB_REF_NAME") or "main").strip() or "main"
+
+
+def _gh_api(method, path, body=None):
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    repo = _gh_repo()
+    if not token or not repo:
+        return None
+    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "User-Agent": UA}
+    if method == "GET":
+        r = requests.get(url, params={"ref": _gh_branch()}, headers=headers, timeout=60)
+        if r.status_code == 404:
+            return {"__404__": True}
+    else:
+        r = requests.put(url, json=body, headers=headers, timeout=120)
+    r.raise_for_status()
+    return r.json()
+
+
+def _yerel_yukle():
     if os.path.exists(STATE_PATH):
         try:
             return json.load(open(STATE_PATH, encoding="utf-8"))
@@ -122,8 +167,134 @@ def load_pending():
     return {}
 
 
+def _gh_uzak_yukle():
+    """Depodaki data/onay_bekleyen.json'i okur; erisilemiyorsa None."""
+    try:
+        import base64 as _b64
+        resp = _gh_api("GET", _ONAY_REMOTE_PATH)
+        if not resp or resp.get("__404__"):
+            return None
+        _ONAY_SHA["sha"] = resp.get("sha")
+        return json.loads(_b64.b64decode(resp.get("content") or "").decode("utf-8"))
+    except Exception as e:
+        print(f"UYARI: onay durumu GitHub'dan okunamadi ({e}); yerel dosya kullaniliyor.")
+        return None
+
+
+def load_pending():
+    yerel = _yerel_yukle()
+    uzak = _gh_uzak_yukle()
+    if uzak is None:
+        return yerel
+    if uzak.get("pending"):
+        return uzak
+    if yerel.get("pending"):
+        birlesik = dict(uzak)
+        birlesik["pending"] = yerel["pending"]
+        return birlesik
+    return uzak
+
+
 def save_pending(state):
     json.dump(state, open(STATE_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    # Kalici kopya: GitHub deposundaki data/onay_bekleyen.json (Render restart'a dayanikli)
+    try:
+        import base64 as _b64
+        _icerik = json.dumps(state, ensure_ascii=False, indent=2).encode("utf-8")
+        _body = {"message": "otomat: onay bekleyen video durumu guncelleme",
+                 "content": _b64.b64encode(_icerik).decode("utf-8"), "branch": _gh_branch()}
+        if _ONAY_SHA.get("sha"):
+            _body["sha"] = _ONAY_SHA["sha"]
+        _resp = _gh_api("PUT", _ONAY_REMOTE_PATH, _body)
+        if _resp:
+            _ONAY_SHA["sha"] = ((_resp.get("content") or {}).get("sha") or _ONAY_SHA.get("sha"))
+            print("Onay durumu GitHub deposuna kalici yazildi.")
+    except Exception as e:
+        print(f"UYARI: onay durumu GitHub'a yazilamadi ({e}); yalniz yerel dosya guncellendi.")
+
+
+def _son_uretimden_kurtar(cfg):
+    """Pending bossa son uretilen yayinlanmamis bolum videosunu bulur; pend dict veya None.
+
+    Kaynak sirasi: yerel son_uretim.json (+kayip klasoru) -> GitHub son_uretim.json -> yerel mp4 taramasi.
+    """
+    adaylar = []
+    _folderlar = []
+    for _f in (BASE, os.path.join(PROJECT_ROOT, "outputs", "kayip-frekans")):
+        if os.path.isdir(_f) and _f not in _folderlar:
+            _folderlar.append(_f)
+    for _base in _folderlar:
+        _su = os.path.join(_base, "son_uretim.json")
+        if os.path.exists(_su):
+            try:
+                adaylar.append((_base, json.load(open(_su, encoding="utf-8"))))
+            except Exception:
+                pass
+    if not adaylar:
+        try:
+            import base64 as _b64
+            _resp = _gh_api("GET", "outputs/kayip-frekans/son_uretim.json")
+            if _resp and not _resp.get("__404__"):
+                _data = json.loads(_b64.b64decode(_resp.get("content") or "").decode("utf-8"))
+                adaylar.append((os.path.join(PROJECT_ROOT, "outputs", "kayip-frekans"), _data))
+        except Exception:
+            pass
+    for _base, _su in adaylar:
+        _mp4 = _su.get("mp4") or ""
+        if not _mp4:
+            continue
+        try:
+            _hd = json.load(open(os.path.join(_base, "hikaye_durumu.json"), encoding="utf-8"))
+        except Exception:
+            _hd = {}
+        _dosya = os.path.basename(_mp4)
+        if any(p.get("dosya") == _dosya for p in (_hd.get("published_premieres") or [])):
+            continue  # zaten yayinlanmis
+        _mp4_tam = _mp4 if os.path.isabs(_mp4) else os.path.join(_base, _mp4)
+        if not os.path.exists(_mp4_tam):
+            print(f"Kurtarma: son uretim videosu bu makinede yok ({_mp4_tam}); yayinlanamaz.")
+            return None
+        _kapak = _su.get("kapak") or ""
+        _kapak_tam = os.path.join(_base, _kapak) if _kapak else None
+        if _kapak_tam and not os.path.exists(_kapak_tam):
+            _kapak_tam = None
+        return {"folder": os.path.abspath(_base), "mp4": os.path.abspath(_mp4_tam),
+                "kapak": os.path.abspath(_kapak_tam) if _kapak_tam else None,
+                "seri_adi": _su.get("seri_adi") or _hd.get("seri") or "KAYIP FREKANS",
+                "seri_no": 1, "bolum_no": int(_su.get("bolum_no") or _hd.get("bolum") or 1),
+                "baslik": _su.get("baslik") or "", "created_at": datetime.now().isoformat(timespec="seconds"),
+                "expires_at": (datetime.now() + timedelta(hours=2)).isoformat(timespec="seconds"),
+                "kurtarma": "son_uretim"}
+    # Yerel tarama: bolum*_final.mp4 en yeni
+    try:
+        import glob as _glob
+        _aday_mp4 = []
+        for _base in _folderlar:
+            try:
+                _hd2 = json.load(open(os.path.join(_base, "hikaye_durumu.json"), encoding="utf-8"))
+            except Exception:
+                _hd2 = {}
+            _yayinlananlar = {p.get("dosya") for p in (_hd2.get("published_premieres") or []) if isinstance(p, dict)}
+            for _p in _glob.glob(os.path.join(_base, "bolum*_final.mp4")):
+                if os.path.basename(_p) in _yayinlananlar:
+                    continue  # zaten yayinlanmis, tekrar kurtarma
+                _aday_mp4.append((os.path.getmtime(_p), _base, _p))
+        if _aday_mp4:
+            _aday_mp4.sort(reverse=True)
+            _mt, _base, _mp4_tam = _aday_mp4[0]
+            import re as _re2
+            _m = _re2.search(r"bolum(\d+)", os.path.basename(_mp4_tam))
+            _kapak = os.path.join(_base, "kapak.jpg")
+            return {"folder": os.path.abspath(_base), "mp4": os.path.abspath(_mp4_tam),
+                    "kapak": os.path.abspath(_kapak) if os.path.exists(_kapak) else None,
+                    "seri_adi": "KAYIP FREKANS", "seri_no": 1,
+                    "bolum_no": int(_m.group(1)) if _m else 1, "baslik": "",
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "expires_at": (datetime.now() + timedelta(hours=2)).isoformat(timespec="seconds"),
+                    "kurtarma": "dosya_taramasi"}
+    except Exception as e:
+        print(f"Kurtarma taramasi basarisiz: {e}")
+    return None
 
 
 def izleme_kaydet_ve_gonder(folder, mp4, kapak, seri_adi=None, seri_no=1, bolum_no=1, baslik=""):
@@ -956,6 +1127,15 @@ def main():
                 # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
                 _komut = _hizli_komut(text)
                 if _komut == "onay":
+                    if not pend:
+                        _kurt = _son_uretimden_kurtar(cfg)
+                        if _kurt:
+                            _st = load_pending()
+                            _st["pending"] = _kurt
+                            save_pending(_st)
+                            pend = _kurt
+                            send_message(cfg, chat_id,
+                                         "Bekleyen kayıt bulunamadı; son üretilen bölüm kurtarılıp yayınlanıyor...")
                     if not pend:
                         send_message(cfg, chat_id,
                                      "Onaylanacak bekleyen video yok. Yeni bölüm üretilince buradan göndereceğim.")
