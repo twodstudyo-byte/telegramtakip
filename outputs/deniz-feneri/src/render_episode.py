@@ -416,7 +416,25 @@ def _yuz_bul(shot):
         else:
             _gozler = [(x + int(w * 0.16), y + int(h * 0.32), x + int(w * 0.42), y + int(h * 0.50)),
                        (x + int(w * 0.58), y + int(h * 0.32), x + int(w * 0.84), y + int(h * 0.50))]
-        _YUZ_VERI[shot] = {"yuz": (x, y, w, h), "agiz": _agiz, "gozler": _gozler}
+        _ten = (214, 164, 128)
+        try:
+            _bolgeler = [_arr[y + int(h * 0.10):y + int(h * 0.30), x + int(w * 0.30):x + int(w * 0.70)],
+                         _arr[y + int(h * 0.55):y + int(h * 0.75), x + int(w * 0.02):x + int(w * 0.20)],
+                         _arr[y + int(h * 0.55):y + int(h * 0.75), x + int(w * 0.80):x + int(w * 0.98)]]
+            _med = []
+            for _b in _bolgeler:
+                if _b.size <= 30:
+                    continue
+                _f = _b.reshape(-1, 3).astype(float)
+                _lum = _f.sum(axis=1)
+                _sec = _f[_lum >= np.percentile(_lum, 70)]
+                if len(_sec):
+                    _med.append(np.median(_sec, axis=0))
+            if _med:
+                _ten = tuple(int(v) for v in np.mean(_med, axis=0))
+        except Exception:
+            pass
+        _YUZ_VERI[shot] = {"yuz": (x, y, w, h), "agiz": _agiz, "gozler": _gozler, "ten": _ten}
         print("YUZ", shot, _YUZ_VERI[shot])
     except Exception as e:
         print(f"UYARI: yuz tespiti basarisiz shot{shot} ({e}); animasyonsuz devam")
@@ -477,18 +495,25 @@ def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
                         fill=(24, 9, 9, int(200 * min(1.0, amp + 0.15))))
             cv.alpha_composite(_golge.filter(ImageFilter.GaussianBlur(3)))
     if blink > 0.05 and not freeze:
+        _ten = yuz.get("ten", (214, 164, 128))
         for _g in yuz["gozler"]:
             gx0, gy0, gx1, gy1 = _cev(_g)
             gx0 = max(0, gx0); gy0 = max(0, gy0); gx1 = min(W, gx1); gy1 = min(H, gy1)
             if gx1 - gx0 > 8 and gy1 - gy0 > 5:
-                _kapak = Image.new("RGBA", (gx1 - gx0, gy1 - gy0), (28, 19, 15, int(195 * blink)))
+                _lh = max(4, int((gy1 - gy0) * 0.62))
+                _ly = gy0 + ((gy1 - gy0) - _lh) // 2
+                _kapak = Image.new("RGBA", (gx1 - gx0, _lh),
+                                   (int(_ten[0] * 0.82), int(_ten[1] * 0.82), int(_ten[2] * 0.82), int(215 * blink)))
+                _kd = ImageDraw.Draw(_kapak)
+                _kd.line([(2, _lh // 2), ((gx1 - gx0) - 2, _lh // 2)],
+                         fill=(42, 28, 20, int(205 * blink)), width=max(2, _lh // 6))
                 _m = Image.new("L", _kapak.size, 0)
                 _md = ImageDraw.Draw(_m)
                 _md.rounded_rectangle([0, 0, _kapak.width, _kapak.height],
                                       radius=min(_kapak.width, _kapak.height) // 2, fill=255)
                 _m = _m.filter(ImageFilter.GaussianBlur(3))
                 _kapak.putalpha(ImageChops.multiply(_kapak.split()[3], _m))
-                cv.alpha_composite(_kapak, (gx0, gy0))
+                cv.alpha_composite(_kapak, (gx0, _ly))
     return cv
 
 
@@ -770,62 +795,86 @@ _SUB_SHADOW_CACHE = {}
 
 
 def draw_subtitle(cv, it, t, y0=1460):
-    """Dinamik blok altyazi: 3-4 kelime, kalin stroke + yumusak golge, onemli kelime sari."""
+    """Dinamik blok altyazi: metni maks 880px'e sarar (en fazla 2 satir), kutu yuksekligi satir sayisina gore.
+
+    Hapin alt kenari y0+118'de sabitlenir; satir arttikca hap yukari buyur (alt guvenli alan korunur).
+    """
     if it is None:
         return
     chunk, age = _chunk_for(it, t)
     pop = 0.92 + 0.08 * ease(age / 0.14) if age >= 0 else 0.92
     d = ImageDraw.Draw(cv, "RGBA")
-    # blok genisligine gore fontu sigdir (max 880px, guvenli alan icinde)
-    size = 64
+    words = chunk.split()
+    if not words:
+        return
+    # --- otomatik satir kaydirma (piksel olcumuyle, maks 2 satir) ---
+    size = 58
+    lines = [chunk]
     f = font(size)
-    while size > 42 and d.textlength(chunk, font=f) > 860:
-        size -= 2
+    while size >= 36:
         f = font(size)
+        lines, cur = [], ""
+        for wd in words:
+            trial = (cur + " " + wd).strip()
+            if d.textlength(trial, font=f) <= 880 or not cur:
+                cur = trial
+            else:
+                lines.append(cur)
+                cur = wd
+        if cur:
+            lines.append(cur)
+        if len(lines) <= 2:
+            break
+        size -= 3
     size = int(size * min(pop, 1.0))
-    f = font(max(38, size))
-    text_w = d.textlength(chunk, font=f)
-    pill_x0 = int((W - text_w) / 2 - 30)
-    pill_x1 = int((W + text_w) / 2 + 30)
-    pill_y0, pill_y1 = y0, y0 + 118
+    f = font(max(34, size))
+    line_h = int(size * 1.28)
+    pill_h = 30 + line_h * len(lines) + 22
+    pill_y1 = y0 + 118
+    pill_y0 = pill_y1 - pill_h
+    text_w = max((d.textlength(ln, font=f) for ln in lines), default=0)
+    pill_x0 = max(24, int((W - text_w) / 2 - 30))
+    pill_x1 = min(W - 24, int((W + text_w) / 2 + 30))
     # konusmacı etiketi (hapin sol ustunde)
     tag_txt, tag_col = _tag_adi(it["speaker"], SPEAKER_TAG[it["speaker"]])
     tf = font(23, False)
     tw = d.textlength(tag_txt, font=tf) + 26
-    d.rounded_rectangle([pill_x0 + 6, y0 - 46, pill_x0 + 6 + tw, y0 - 8], radius=16, fill=tag_col + (245,))
-    d.text((pill_x0 + 6 + tw / 2, y0 - 27), tag_txt, fill=(255, 255, 255), font=tf, anchor="mm")
-    # cam hap (glass)
-    d.rounded_rectangle([pill_x0, pill_y0, pill_x1, pill_y1], radius=59, fill=(10, 12, 18, 165),
+    d.rounded_rectangle([pill_x0 + 6, pill_y0 - 46, pill_x0 + 6 + tw, pill_y0 - 8], radius=16, fill=tag_col + (245,))
+    d.text((pill_x0 + 6 + tw / 2, pill_y0 - 27), tag_txt, fill=(255, 255, 255), font=tf, anchor="mm")
+    # cam hap (glass): yukseklik satir sayisina gore dinamik
+    d.rounded_rectangle([pill_x0, pill_y0, pill_x1, pill_y1], radius=min(59, pill_h // 2), fill=(10, 12, 18, 165),
                         outline=(255, 255, 255, 70), width=2)
-    cy = y0 + 60
     sw = max(6, size // 9)
-    words = chunk.split()
     space_w = d.textlength(" ", font=f)
-    widths = [d.textlength(wd, font=f) for wd in words]
-    start_x = (W - text_w) / 2
-    # yumusak golge katmani (blur) — chunk+boyut basina onbellek (kare basina blur yok)
-    _skey = (chunk, size)
+    # yumusak golge katmani (blur) — satirlar+boyut basina onbellek
+    _skey = (tuple(lines), size)
     _cached_sh = _SUB_SHADOW_CACHE.get(_skey)
     if _cached_sh is None:
         sh_layer = Image.new("RGBA", (W, 240), (0, 0, 0, 0))
         sd = ImageDraw.Draw(sh_layer)
-        x = start_x
-        for wd, ww in zip(words, widths):
-            sd.text((x, 120), wd, fill=(0, 0, 0, 175), font=f, anchor="lm", stroke_width=sw, stroke_fill=(0, 0, 0, 175))
-            x += ww + space_w
+        for _li, _ln in enumerate(lines):
+            _lw = d.textlength(_ln, font=f)
+            x = (W - _lw) / 2
+            _sy = 62 + _li * line_h
+            for wd in _ln.split():
+                sd.text((x, _sy), wd, fill=(0, 0, 0, 175), font=f, anchor="lm", stroke_width=sw, stroke_fill=(0, 0, 0, 175))
+                x += d.textlength(wd, font=f) + space_w
         _cached_sh = sh_layer.filter(ImageFilter.GaussianBlur(5))
         if len(_SUB_SHADOW_CACHE) >= 32:
             _SUB_SHADOW_CACHE.pop(next(iter(_SUB_SHADOW_CACHE)))
         _SUB_SHADOW_CACHE[_skey] = _cached_sh
-    cv.alpha_composite(_cached_sh, (5, int(cy - 120 + 6)))
-    # ana metin: kelime kelime (vurgular sari)
-    x = start_x
-    for wd, ww in zip(words, widths):
-        cw = _clean_word(wd)
-        hl = cw in HIGHLIGHT or cw.split("'")[0] in HIGHLIGHT
-        col = HIGHLIGHT_COL if hl else (255, 255, 255)
-        d.text((x, cy), wd, fill=col + (255,), font=f, anchor="lm", stroke_width=sw, stroke_fill=(20, 22, 30, 255))
-        x += ww + space_w
+    cv.alpha_composite(_cached_sh, (5, int(pill_y0 + 30 + line_h // 2 - 62 + 6)))
+    # ana metin: satir satir, kelime kelime (vurgular sari)
+    for _li, _ln in enumerate(lines):
+        _cy = pill_y0 + 30 + line_h // 2 + _li * line_h
+        _lw = d.textlength(_ln, font=f)
+        x = (W - _lw) / 2
+        for wd in _ln.split():
+            cw = _clean_word(wd)
+            hl = cw in HIGHLIGHT or cw.split("'")[0] in HIGHLIGHT
+            col = HIGHLIGHT_COL if hl else (255, 255, 255)
+            d.text((x, _cy), wd, fill=col + (255,), font=f, anchor="lm", stroke_width=sw, stroke_fill=(20, 22, 30, 255))
+            x += d.textlength(wd, font=f) + space_w
 
 
 def draw_phone_ui(cv, t, it):
