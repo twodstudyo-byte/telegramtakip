@@ -232,22 +232,11 @@ def _crossfade_birlestir(wavlar, ms=15):
     return sonuc
 
 
-def tts_bolum(metin, cikti_wav, env):
-    """ElevenLabs ile bolum seslendirir (cumle bazli parcalar -> tek wav)."""
-    import subprocess
-    import requests as _rq
-    import numpy as np
-    key = (env.get("ELEVENLABS_API_KEY") or "").strip()
-    if not key:
-        raise RuntimeError("ELEVENLABS_API_KEY yok")
-    ses_id = (env.get("BELGESEL_VOICE_ID") or env.get("ELEVENLABS_VOICE_ID") or "").strip()
-    if not ses_id:
-        try:
-            ses_id = (((ig.load_state().get("sesler") or {}).get("dis_ses") or {}).get("id") or "").strip()
-        except Exception:
-            ses_id = ""
-    if not ses_id:
-        raise RuntimeError("Anlatici ses ID yok (BELGESEL_VOICE_ID / hikaye sesler.dis_ses)")
+class _KotaHatasi(RuntimeError):
+    pass
+
+
+def _parcala(metin):
     parcalar, cur = [], ""
     for c in _cumleler(metin):
         if len(cur) + len(c) > 700 and cur:
@@ -257,10 +246,76 @@ def tts_bolum(metin, cikti_wav, env):
             cur = (cur + " " + c).strip()
     if cur:
         parcalar.append(cur)
+    return parcalar
+
+
+def _eleven_kota(env):
+    """Kalan ElevenLabs karakter kotasi; alinamazsa None (normal akis denenir)."""
+    key = (env.get("ELEVENLABS_API_KEY") or "").strip()
+    if not key:
+        return None
+    try:
+        import requests as _rq
+        r = _rq.get("https://api.elevenlabs.io/v1/user/subscription",
+                    headers={"xi-api-key": key}, timeout=60)
+        r.raise_for_status()
+        j = r.json()
+        return max(0, int(j.get("character_limit") or 0) - int(j.get("character_usage") or 0))
+    except Exception as e:
+        print(f"  [tts] ElevenLabs kota kontrolu atlandi: {e}", flush=True)
+        return None
+
+
+def _edge_parca_wav(metin_parca, wavp, tmpdir, idx):
+    """Ucretsiz edge-tts (tr-TR-AhmetNeural) ile tek parcayi wav'a cevirir."""
+    import asyncio
+    import subprocess
+    mp3 = os.path.join(tmpdir, f"e{idx}.mp3")
+
+    async def _uret():
+        import edge_tts
+        await edge_tts.Communicate(metin_parca, "tr-TR-AhmetNeural").save(mp3)
+    asyncio.run(_uret())
+    subprocess.run([_ffmpeg(), "-y", "-v", "error", "-i", mp3, "-ar", str(SR), "-ac", "1", wavp], check=True)
+    veri, _sr = _wav_oku(wavp)
+    return veri
+
+
+def _kota_hatasi_mi(e):
+    s = str(e)
+    return "401" in s or "429" in s or "quota" in s.lower() or "insufficient" in s.lower() \
+        or "character_limit" in s.lower()
+
+
+def tts_bolum(metin, cikti_wav, env):
+    """ElevenLabs ile bolum seslendirir (cumle bazli parcalar -> tek wav)."""
+    import subprocess
+    import requests as _rq
+    import numpy as np
+    key = (env.get("ELEVENLABS_API_KEY") or "").strip()
+    use_edge = not key  # anahtar yoksa dogrudan ucretsiz edge-tts (uretim kesilmez)
+    ses_id = (env.get("BELGESEL_VOICE_ID") or env.get("ELEVENLABS_VOICE_ID") or "").strip()
+    if not ses_id and not use_edge:
+        try:
+            ses_id = (((ig.load_state().get("sesler") or {}).get("dis_ses") or {}).get("id") or "").strip()
+        except Exception:
+            ses_id = ""
+    if not ses_id and not use_edge:
+        print("  [tts] Anlatici ses ID yok; edge-tts'e geciliyor.", flush=True)
+        use_edge = True
+    parcalar = _parcala(metin)
+    if not use_edge:
+        _kalan = _eleven_kota(env)
+        if _kalan is not None and _kalan < len(metin) + 1000:
+            print(f"  [tts] ElevenLabs kota yetersiz (kalan {_kalan}); edge-tts'e geciliyor.", flush=True)
+            use_edge = True
     tmpdir = cikti_wav + ".parcalar"
     os.makedirs(tmpdir, exist_ok=True)
     wavlar = []
     for i, p in enumerate(parcalar):
+        if use_edge:
+            wavlar.append(_edge_parca_wav(p, os.path.join(tmpdir, f"e{i}.wav"), tmpdir, i))
+            continue
         mp3 = os.path.join(tmpdir, f"p{i}.mp3")
         wavp = os.path.join(tmpdir, f"p{i}.wav")
         # Ton devamliligi: onceki/sonraki parca baglami (previous_text/next_text)
@@ -271,10 +326,18 @@ def tts_bolum(metin, cikti_wav, env):
             govde["previous_text"] = parcalar[i - 1][-500:]
         if i + 1 < len(parcalar):
             govde["next_text"] = parcalar[i + 1][:500]
-        r = _rq.post(f"https://api.elevenlabs.io/v1/text-to-speech/{ses_id}?output_format=mp3_44100_128",
-                     headers={"xi-api-key": key, "Content-Type": "application/json"},
-                     json=govde, timeout=300)
-        r.raise_for_status()
+        try:
+            r = _rq.post(f"https://api.elevenlabs.io/v1/text-to-speech/{ses_id}?output_format=mp3_44100_128",
+                         headers={"xi-api-key": key, "Content-Type": "application/json"},
+                         json=govde, timeout=300)
+            r.raise_for_status()
+        except Exception as e:
+            if _kota_hatasi_mi(e):
+                print(f"  [tts] ElevenLabs kota/401/429 hatasi ({e}); kalan parcalar edge-tts ile uretilecek.", flush=True)
+                use_edge = True
+                wavlar.append(_edge_parca_wav(p, os.path.join(tmpdir, f"e{i}.wav"), tmpdir, i))
+                continue
+            raise
         open(mp3, "wb").write(r.content)
         subprocess.run([_ffmpeg(), "-y", "-v", "error", "-i", mp3, "-ar", str(SR), "-ac", "1", wavp], check=True)
         veri, _ = _wav_oku(wavp)
@@ -354,23 +417,62 @@ def karisimi_uret(bolum_wavlari, cikti_wav):
 
 
 # ---------------- gorsel ----------------
+_SAHNE_MEKANLARI = [
+    "aerial view of a misty coastline at dawn", "macro close-up of laboratory instruments and glassware",
+    "surreal dreamscape with a floating staircase into clouds", "historical archive library with towering shelves",
+    "wide cinematic shot of a mountain observatory under stars", "underwater deep-sea scene with god rays",
+    "aerial drone over desert ruins and caravan tracks", "macro visualization of neural synapses firing",
+    "night city timelapse with light trails from above", "drone flight over forest canopy in morning fog",
+    "particle accelerator tunnel interior, symmetrical perspective", "ancient manuscript close-up by candlelight",
+    "surreal endless corridor of doors in a dream", "top-down historical map table in an archive room",
+    "aerial view of glacier calving into the ocean", "radio telescope array at dusk, aerial shot",
+    "underground cave river lit by a single flashlight beam", "abandoned sanatorium corridor, peeling walls, window light",
+    "arctic research station exterior in a blizzard", "futuristic laboratory interior with neon devices",
+    "aerial golden-hour view of an ancient temple complex", "research vessel deck during an ocean storm",
+    "snowy forest cabin window with warm light inside", "space station cupola window overlooking Earth",
+    "macro volcanic crater lake with rising steam", "desert night sky with the Milky Way, long exposure",
+]
+_SAHNE_ACILARI = [
+    "aerial view", "macro close-up", "surreal dreamscape composition", "historical archive photography",
+    "wide cinematic establishing shot", "top-down flat lay", "low-angle hero shot", "drone tracking shot",
+    "symmetrical corridor composition", "extreme close-up detail", "panoramic vista", "over-the-shoulder desk view",
+    "long-exposure night shot", "golden-hour silhouette composition",
+]
+
+
 def sahne_promptlari(senaryo, konu):
+    """Her sahneye OZEL metin cumlesi + farkli mekan/aci + benzersiz seed.
+
+    Sabit karakter/oda tekrarı yok: her kare bolum metninden farkli bir cumleyi
+    gorsellestirir, mekan ve kamera acisi sahne numarasina gore degisir.
+    """
     prompts = []
+    global_idx = 0
     for bi, b in enumerate(senaryo.get("bolumler") or []):
-        ilk = (_cumleler(b.get("metin")) or [""])[0][:160]
-        for si in range(SAHNE_DAGILIM[bi] if bi < len(SAHNE_DAGILIM) else 4):
+        cumleler = _cumleler(b.get("metin")) or [""]
+        adet = SAHNE_DAGILIM[bi] if bi < len(SAHNE_DAGILIM) else 4
+        for si in range(adet):
+            # bolum metninden sahneye ozel farkli cumle sec (yayilmis aralik)
+            ci = int(si * max(len(cumleler) - 1, 0) / max(adet - 1, 1)) if adet > 1 else 0
+            cumle = cumleler[min(ci, len(cumleler) - 1)][:170]
+            mekan = _SAHNE_MEKANLARI[global_idx % len(_SAHNE_MEKANLARI)]
+            aci = _SAHNE_ACILARI[(global_idx * 5) % len(_SAHNE_ACILARI)]
+            seed = 1000 + global_idx * 137 + bi * 17
             prompts.append({
-                "bolum": bi, "sira": si,
+                "bolum": bi, "sira": si, "seed": seed, "mekan": mekan, "aci": aci,
                 "prompt": (
-                    f"Cinematic documentary still, 16:9 wide shot about {konu}. Chapter: {b.get('baslik')}. "
-                    f"Visual beat: {ilk}. Photorealistic, dramatic natural light, rich detail, "
-                    "no text, no letters, no watermark, no people close-up faces, wide establishing composition")})
+                    f"Cinematic documentary still about {konu}. Unique scene #{global_idx + 1}: {mekan}. "
+                    f"Camera: {aci}. Chapter: {b.get('baslik')}. Visual beat from narration: {cumle}. "
+                    "Photorealistic, dramatic natural light, rich detail, completely different composition "
+                    "from every other scene, no text, no letters, no watermark, "
+                    "no people close-up faces, wide establishing composition")})
+            global_idx += 1
     return prompts
 
 
-def gorsel_uret(prompt, cikti, env):
-    """Gemini (16:9) -> Pollinations (1920x1080) -> degrade yedek ile sahne/kapak gorseli."""
-    if os.path.exists(cikti) and os.path.getsize(cikti) > 8000:
+def gorsel_uret(prompt, cikti, env, seed=None, force=False):
+    """Gemini (16:9) -> Pollinations (1920x1080, seed'li) -> degrade yedek ile gorsel."""
+    if not force and os.path.exists(cikti) and os.path.getsize(cikti) > 8000:
         return cikti
     os.makedirs(os.path.dirname(cikti), exist_ok=True)
     sys.path.insert(0, os.path.join(HERE, "src"))
@@ -379,7 +481,8 @@ def gorsel_uret(prompt, cikti, env):
         key = (env.get("GEMINI_API_KEY") or "").strip()
         if key and not _GEMINI_429["var"]:
             try:
-                data, _src = gb.gen_gemini(key, prompt, "gemini-3-pro-image", "16:9")
+                _p2 = f"{prompt}, unique composition variation seed {seed}" if seed else prompt
+                data, _src = gb.gen_gemini(key, _p2, "gemini-3-pro-image", "16:9")
                 gb.save_bytes(data, os.path.join(os.path.dirname(cikti), "_g"))  # dogrula
                 open(cikti, "wb").write(data)
                 return cikti
@@ -390,7 +493,7 @@ def gorsel_uret(prompt, cikti, env):
                     print("  [gorsel] Gemini 429 alindi; kalan sahneler dogrudan Pollinations ile uretilecek.", flush=True)
         elif _GEMINI_429["var"]:
             print("  [gorsel] Gemini 429 kilidi aktif; Pollinations'a geciliyor.", flush=True)
-        data, _src = gb.gen_pollinations(prompt, width=1920, height=1080)
+        data, _src = gb.gen_pollinations(prompt, width=1920, height=1080, seed=seed)
         open(cikti, "wb").write(data)
         return cikti
     except Exception as e:
@@ -621,7 +724,7 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
     sahne_yollari = []
     for i, p in enumerate(promptlar):
         yol = os.path.join(klasor, f"sahne_{i + 1:02d}.jpg")
-        gorsel_uret(p["prompt"], yol, env)
+        gorsel_uret(p["prompt"], yol, env, seed=p.get("seed"))
         sahne_yollari.append((yol, p["bolum"]))
     # Zamanlanmis sahne listesi
     sahneeler = []

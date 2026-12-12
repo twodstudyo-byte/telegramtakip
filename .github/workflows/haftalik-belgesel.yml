@@ -54,6 +54,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -r outputs/kayip-frekans/requirements.txt
+          pip install edge-tts
       - name: Belgesel uret (trend -> senaryo -> ses -> 16:9 kurgu -> yayin)
         run: |
           KONU="${{ inputs.konu }}"
@@ -94,3 +95,16 @@ jobs:
             done
             [ "$_ok" = 1 ]
           fi
+      - name: Video yedegi (7 gunluk artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: belgesel-yedek-${{ github.run_number }}
+          path: |
+            outputs/kayip-frekans/*.mp4
+            outputs/kayip-frekans/**/*.mp4
+            outputs/kayip-frekans/**/*kapak*.jpg
+            outputs/kayip-frekans/kapak*.jpg
+            data/media_tmp/*.mp4
+          retention-days: 7
+          if-no-files-found: warn

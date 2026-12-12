@@ -198,9 +198,56 @@ def _tts_temizle(text):
     return s
 
 
+_ELEVEN_KOTA = {"bakildi": False, "kalan": None}
+_EDGE_SESLERI = {"mert": "tr-TR-AhmetNeural", "dis_ses": "tr-TR-AhmetNeural",
+                 "bilinmeyen": "tr-TR-AhmetNeural", "zeynep": "tr-TR-EmelNeural"}
+
+
+def _eleven_kalan(key):
+    """Kalan ElevenLabs karakter kotasi (proses basina 1 kez sorulur)."""
+    if _ELEVEN_KOTA["bakildi"]:
+        return _ELEVEN_KOTA["kalan"]
+    _ELEVEN_KOTA["bakildi"] = True
+    try:
+        j = json.loads(api(key, "GET", "/v1/user/subscription"))
+        _ELEVEN_KOTA["kalan"] = max(0, int(j.get("character_limit") or 0) - int(j.get("character_usage") or 0))
+    except Exception as e:
+        print(f"  [kota] subscription kontrolu atlandi: {e}")
+        _ELEVEN_KOTA["kalan"] = None
+    return _ELEVEN_KOTA["kalan"]
+
+
+def _edge_mp3(text, sp):
+    """Ucretsiz edge-tts (tr-TR-AhmetNeural) ile mp3 baytlarina cevirir."""
+    import asyncio
+    import edge_tts
+    ses = _EDGE_SESLERI.get(sp, "tr-TR-AhmetNeural")
+
+    async def _topla():
+        buf = bytearray()
+        async for parca in edge_tts.Communicate(text, ses).stream():
+            if parca.get("type") == "audio":
+                buf.extend(parca.get("data") or b"")
+        return bytes(buf)
+    return asyncio.run(_topla()), f"edge-tts:{ses}"
+
+
+def _kota_hatasi_mi(e):
+    s = str(e)
+    return "401" in s or "429" in s or "quota" in s.lower() or "insufficient" in s.lower()
+
+
 def tts_once(key, vid, tts_text, stab, speed, sp):
-    """Model sabit: eleven_multilingual_v2 (dogal Turkce tonlama)."""
+    """Model sabit: eleven_multilingual_v2 (dogal Turkce tonlama).
+
+    Kota yetersizse veya 401/429 gelirse uretim kesilmez: edge-tts yedegine gecilir.
+    """
     order = ["eleven_multilingual_v2"]
+    _temiz0 = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", tts_text).strip()))
+    _kalan = _eleven_kalan(key)
+    if _kalan is not None and _kalan < len(_temiz0) + 500:
+        print(f"  [kota] ElevenLabs kalan {_kalan} yetersiz; edge-tts'e geciliyor...")
+        return _edge_mp3(_temiz0, sp)
     last_err = None
     for model in order:
         clean = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", tts_text).strip()))
@@ -224,6 +271,9 @@ def tts_once(key, vid, tts_text, stab, speed, sp):
             return mp3, model
         except Exception as e:
             last_err = e
+            if _kota_hatasi_mi(e):
+                print(f"  [kota] ElevenLabs hata ({e}); edge-tts yedegine geciliyor...")
+                return _edge_mp3(clean, sp)
             print(f"  {model} olmadi ({sp}), siradaki deneniyor...")
     raise last_err
 

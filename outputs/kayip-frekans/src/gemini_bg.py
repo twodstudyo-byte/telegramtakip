@@ -137,7 +137,7 @@ def pollinations_key():
     return ks[0] if ks else None
 
 
-def gen_pollinations(prompt, width=1080, height=1920, retries=3):
+def gen_pollinations(prompt, width=1080, height=1920, retries=3, seed=None):
     """Yalniz gen.pollinations.ai (anahtarli) kullanilir; anahtar havuzu sirayla denenir.
 
     Ana alan (pollinations.ai/{prompt}) kaldirildi (404 donuyor); POLLINATIONS_API_KEY
@@ -150,6 +150,8 @@ def gen_pollinations(prompt, width=1080, height=1920, retries=3):
         raise RuntimeError("POLLINATIONS_API_KEY yok; olu pollinations.ai alani fail-fast atlandi")
     enc = urllib.parse.quote(prompt, safe="")
     url = f"https://gen.pollinations.ai/image/{enc}?width={width}&height={height}&model=flux"
+    if seed is not None:
+        url += f"&seed={int(seed)}"
     last = None
     for kidx, pkey in enumerate(keys):
         hdrs = {"Authorization": f"Bearer {pkey}"}

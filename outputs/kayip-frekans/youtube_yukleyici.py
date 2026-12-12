@@ -215,19 +215,16 @@ def _belgesel_kilit_kontrol(baslik):
             return {"durum": "kilitli",
                     "neden": "Zaten yayinlandi - kilitli (belgesel tam baslik eslesmesi: yayin_gecmisi)",
                     "bolum_no": 0}
-    _kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    try:
-        _bg = json.load(open(os.path.join(_kok, "data", "belgesel_gecmisi.json"), encoding="utf-8"))
-    except Exception:
-        _bg = {}
-    _adaylar = list(_bg.get("islenen_konular") or [])
-    for _k in (_bg.get("kayitlar") or []):
-        if isinstance(_k, dict):
-            _adaylar += [_k.get("konu") or "", _k.get("baslik") or ""]
-    for _a in _adaylar:
-        if _a and (_slug(_a) == _slug_b or " ".join(str(_a).lower().split()) == _norm):
+    # Not: data/belgesel_gecmisi.json konu SECIM gecmisidir (uretim oncesi yazilir);
+    # yukleme kilidi yalnizca yayinlanmis kayitlara (yayin_gecmisi) bakar, yoksa
+    # ayni kosudaki ilk yukleme de kendini kilitlerdi. Slug kontrolu bu yuzden
+    # yayin_gecmisi basliklarina uygulanir.
+    for _e in _gecmis_oku():
+        if str(_e.get("platform") or "") != "youtube":
+            continue
+        if _slug(_e.get("baslik")) == _slug_b and _slug_b:
             return {"durum": "kilitli",
-                    "neden": "Zaten yayinlandi - kilitli (belgesel slug/baslik eslesmesi: belgesel_gecmisi)",
+                    "neden": "Zaten yayinlandi - kilitli (belgesel slug eslesmesi: yayin_gecmisi)",
                     "bolum_no": 0}
     return None
 
