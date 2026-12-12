@@ -58,12 +58,12 @@ def main():
     if not ckey or not csecret:
         print("HATA: .env'de TIKTOK_CLIENT_KEY ve TIKTOK_CLIENT_SECRET gerekli.")
         print("developers.tiktok.com > Uygulamaniz > Clients and Authentication Keys bolumunden alin;")
-        print("Redirect URI alanina ayni degeri (varsayilan http://127.0.0:8080/) kaydedin.")
+        print("Redirect URI alanina ayni degeri (varsayilan http://127.0.0) kaydedin.")
         return 2
-    # Sandbox kaydi ile birebir: http://127.0.0:8080/ (sondaki / dahil)
-    redirect_uri = (_env_oku("TIKTOK_REDIRECT_URI") or "http://127.0.0:8080/").strip()
+    # Sandbox kaydi ile birebir: http://127.0.0 (portsuz, sondaki / yok)
+    redirect_uri = (_env_oku("TIKTOK_REDIRECT_URI") or "http://127.0.0").strip()
     parsed = urllib.parse.urlparse(redirect_uri)
-    port = parsed.port or 8080
+    port = parsed.port or 80
     host = parsed.hostname or "127.0.0.1"
     state = secrets.token_hex(8)
     # PKCE (S256): Desktop OAuth v2 icin gerekli
@@ -80,7 +80,7 @@ def main():
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
     })
-    auth_url = f"https://tiktok.com/v2/auth/authorize?{qs}"
+    auth_url = f"https://www.tiktok.com/v2/auth/authorize?{qs}"
     print("TikTok onay URL'si tarayicida aciliyor (acilmazsa kopyalayin):")
     print(auth_url)
     try:
