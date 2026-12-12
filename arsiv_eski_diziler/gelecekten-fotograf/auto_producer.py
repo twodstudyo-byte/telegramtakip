@@ -1033,25 +1033,50 @@ SAHNE_STIL = ("masterpiece 2D graphic novel thriller illustration, cinematic lig
               "expressive character art, cohesive scene composition, no split screen, no floating head, 2D graphic novel neo-noir thriller illustration, moody rain, warm amber radio tubes vs cold cyan shadows")
 
 _SAHNE_EYLEM = {
-    0: "wide establishing view of the empty scene location at night, tense stillness",
-    1: "close view of a cluttered work desk with vintage radio equipment and tools, warm practical lights",
-    2: "detail view of the desk surface with radio equipment and scattered papers, tense stillness",
-    3: "dark interior corner with doorway and hanging cables, oppressive shadows",
-    4: "close-up of vintage radio equipment and glowing dials on a workbench",
-    5: "dark doorway threshold with a thin line of light under the door, empty dramatic room",
+    0: "wide establishing shot, the character seen from behind entering the space, tense stillness",
+    1: "the character discovers an important clue, shocked expression, leaning closer in dramatic light",
+    2: "close view of the character frozen while listening to the radio announcement, shocked face lit by radio dial glow",
+    3: "the character in a panic reaction, hands raised, wide eyes, dramatic shadows, unseen threat presence",
+    4: "the character holding a smartphone, glowing phone screen lighting the face in darkness, anxious expression",
+    5: "the character frozen in a decisive moment facing a dark doorway, dramatic rim light, choice instant",
 }
 
 
+def _cast_tarifi(ch_id, prof):
+    if ch_id == "bilinmeyen":
+        # Bilinmeyen konusurken kadin yuzu yerine telsiz/karartili siluet (profilin ikinci karakteri Zeynep ile karistirma)
+        return ("unseen mysterious male voice, only a dark silhouetted figure in deep shadow beside "
+                "vintage radio equipment, face obscured, never a visible woman's face")
+    if ch_id == "zeynep":
+        iki = prof.get("ikinci_karakter") or {}
+        return f"{iki.get('isim') or 'Komiser Zeynep'}, {iki.get('gorunum_ozeti', '')}, {iki.get('rol', '')}"
+    if ch_id in ("mert", "dis_ses"):
+        a = prof.get("ana_karakter") or {}
+        return (f"{a.get('isim') or 'main character'}, {a.get('cinsiyet', '')} {a.get('yas_grubu', '')} character, "
+                f"{a.get('sac_stili', '')} {a.get('sac_rengi', '')} hair, {a.get('sakal_biyik', '')} beard, "
+                f"wearing {a.get('kiyafet_tipi', '')} {a.get('kiyafet_rengi', '')}, {a.get('aksesuar', '')}")
+    iki = prof.get("ikinci_karakter") or {}
+    return f"{iki.get('isim') or 'mysterious figure'}, {iki.get('gorunum_ozeti', '')}, {iki.get('rol', '')}"
+
+
 def _sahne_promptu(lin, prof, pal):
-    """Bos mekan promptu: karakter PROMPT'A GIRMEZ; rig katmani render'da ayri biner."""
+    """Tam sahne promptu: karakter mekanin icinde dogal oturur; konusan sahnede yuze donuk yakin plan."""
     shot = lin.get("shot", 0)
-    eylem = _SAHNE_EYLEM.get(shot, "cinematic empty scene moment")
+    eylem = _SAHNE_EYLEM.get(shot, "cinematic scene moment")
+    tarif = _cast_tarifi(lin.get("speaker") or "mert", prof)
     mekan = pal.get("mekan_adi") or "dark cinematic interior"
     atm = pal.get("atmosfer_efekti") or "yagmur"
-    return (f"{SAHNE_STIL}, {eylem}. Setting: {mekan}. Atmosphere: {atm}, single light source. "
-            "empty interior/exterior scene, NO PEOPLE, no characters, no faces, no text, no letters, "
-            "2D graphic novel thriller background art, full scene vertical composition, "
-            "no words, no gibberish signs, blank signs, no watermark, no captions")
+    _konusma = ""
+    if lin.get("speaker") not in ("dis_ses", "narrator", None):
+        _mekan_l = mekan.lower()
+        _ic = "dry indoor workshop interior" if ("atölye" in _mekan_l or "workshop" in _mekan_l) else "dry indoor interior"
+        _konusma = (", character facing towards camera, front-facing close-up portrait, clear visible mouth and eyes, "
+                    + _ic + ", no rain inside")
+    return (f"{SAHNE_STIL}, {eylem}. Character in scene: {tarif}. "
+            f"Story beat: {str(lin.get('text', ''))[:110]}. Setting: {mekan}. Atmosphere: {atm}, single light source{'' if _konusma else ''}. "
+            "character fully integrated into the scene with natural shadows and lighting"
+            f"{_konusma}, "
+            "vertical full scene, no text, no letters, no words, no gibberish signs, blank signs, no watermark, no captions")
 
 
 def sahne_kareleri_sagla(lines, cast=None, atla=False):
@@ -1113,6 +1138,48 @@ def sahne_kareleri_sagla(lines, cast=None, atla=False):
             print(f"Sahne karesi hazir: shot{shot} -> {out_path} ({src})")
         except Exception as e:
             print(f"UYARI: sahne {shot} karesi kaydedilemedi ({e})")
+    return uretilen
+
+
+def talking_head_kareleri_sagla(lines, atla=False):
+    """Konusan karakter sahneleri icin HF Talking-Head klipleri uretir (assets/talkhead/shot{n}.mp4).
+
+    Yuz yoksa / Space kuyrugu takilirsa loglanir ve atlanir; render OpenCV fallback ile devam eder.
+    """
+    if atla:
+        print("Talking-head adimi atlandi (--talkhead-atla).")
+        return []
+    sys.path.insert(0, SRC)
+    try:
+        import talking_head as _th
+    except Exception as e:
+        print(f"UYARI: talking_head modulu yuklenemedi ({e}); OpenCV fallback kullanilacak.")
+        return []
+    tl = _timeline_oku()
+    items = tl.get("items") or []
+    uretilen = []
+    for shot in sorted({l.get("shot", 0) for l in (lines or [])}):
+        _line = next((l for l in lines if l.get("shot") == shot), None)
+        _sp = (_line or {}).get("speaker")
+        if _sp in (None, "dis_ses", "narrator"):
+            continue
+        _img = os.path.join(BASE, "assets", "sahne", f"shot{shot}.png")
+        _it = next((i for i in items if i.get("shot") == shot), None)
+        _wav = os.path.join(BASE, "assets", "voice", _it["wav"]) if _it and _it.get("wav") else None
+        _out = os.path.join(BASE, "assets", "talkhead", f"shot{shot}.mp4")
+        if os.path.exists(_out):
+            continue
+        if not (_wav and os.path.exists(_img) and os.path.exists(_wav)):
+            print(f"Talking-head shot{shot}: girdi eksik (img/wav/timeline), atlandi.")
+            continue
+        print(f"Talking-head uretiliyor: shot{shot} ({_sp}) ...")
+        try:
+            p = _th.talking_head_uret(_img, _wav, _out, timeout=45)
+        except Exception as e:
+            print(f"Talking-head shot{shot} basarisiz ({e}); OpenCV fallback kullanilacak.")
+            p = None
+        if p:
+            uretilen.append(p)
     return uretilen
 
 
@@ -1461,6 +1528,7 @@ def main():
                     help="Yalniz karakter_profili + sahne_paleti uret/guncelle ve cik")
     ap.add_argument("--stt-atla", action="store_true", help="STT/Whisper kapisini atla (sure kapisi yine uygulanir)")
     ap.add_argument("--sahne-atla", "--bg-atla", dest="sahne_atla", action="store_true", help="Tam sahne kare uretimini atla")
+    ap.add_argument("--talkhead-atla", action="store_true", help="HF Talking-Head uretimini atla (OpenCV fallback)")
     ap.add_argument("--atla-ses", action="store_true")
     ap.add_argument("--atla-render", action="store_true")
     ap.add_argument("--sadece-kapak", action="store_true", help="Ses/render atla, yalniz kapak uret")
@@ -1508,6 +1576,7 @@ def main():
     mp4_path = os.path.join(BASE, args.cikti)
     if not args.sadece_kapak and not args.atla_render:
         sahne_kareleri_sagla(_senaryo_satirlari(), _cast, atla=args.sahne_atla)
+        talking_head_kareleri_sagla(_senaryo_satirlari(), atla=args.talkhead_atla)
         step([sys.executable, os.path.join(SRC, "render_episode.py"), "render", args.cikti],
              "2/4 Render (1080x1920 @60fps)")
 
