@@ -208,7 +208,7 @@ def llm_senaryo(konu, aci, env):
 
 
 def senaryo_uret(konu, aci="", env=None, llm_fn=None):
-    env = env or ig.load_env()
+    env = env if isinstance(env, dict) else ig.load_env()
     fn = llm_fn or (lambda: llm_senaryo(konu, aci, env))
     try:
         s = fn()
@@ -329,7 +329,11 @@ def tts_bolum(metin, cikti_wav, env):
     import requests as _rq
     import numpy as np
     key = (env.get("ELEVENLABS_API_KEY") or "").strip()
-    use_edge = not key  # anahtar yoksa dogrudan ucretsiz edge-tts (uretim kesilmez)
+    # Kota korumasi: haftalik belgesellerde dogrudan edge-tts; ElevenLabs yalnizca
+    # BELGESEL_ELEVEN=1 acikca verilirse kullanilir (kota gunluk dizilere saklanir).
+    use_edge = not key or str(env.get("BELGESEL_ELEVEN") or "").strip() != "1"
+    if use_edge:
+        print("  [tts] Haftalik belgesel: edge-tts tr-TR-AhmetNeural (ElevenLabs kotasi korunuyor).", flush=True)
     ses_id = (env.get("BELGESEL_VOICE_ID") or env.get("ELEVENLABS_VOICE_ID") or "").strip()
     if not ses_id and not use_edge:
         try:
@@ -513,6 +517,73 @@ def sahne_promptlari(senaryo, konu):
     return prompts
 
 
+def _gorseli_kaydet(data, cikti):
+    """Gorsel uretim donusunu guvenli bicimde dosyaya kaydeder.
+
+    bytes/bytearray, str (dosya yolu veya http URL), dict, PIL.Image ve
+    numpy.ndarray donuslerinin tamami desteklenir; hicbiri '.get' hatasi
+    vermez. Donus: kaydedilen yol.
+    """
+    import shutil
+    if data is None:
+        raise ValueError("gorsel donusu None")
+    if isinstance(data, dict):
+        for _k in ("data", "bytes", "content", "image", "url", "path", "file"):
+            if data.get(_k) is not None:
+                return _gorseli_kaydet(data[_k], cikti)
+        raise ValueError(f"gorsel dict icinde bilinmeyen anahtarlar: {list(data)[:8]}")
+    if isinstance(data, (tuple, list)) and len(data) == 2 and isinstance(data[1], str):
+        return _gorseli_kaydet(data[0], cikti)
+    if isinstance(data, str):
+        s = data.strip()
+        if s.startswith("http://") or s.startswith("https://"):
+            import requests as _rq
+            r = _rq.get(s, timeout=300)
+            r.raise_for_status()
+            data = r.content
+        elif os.path.exists(s):
+            os.makedirs(os.path.dirname(cikti), exist_ok=True)
+            shutil.copyfile(s, cikti)
+            return cikti
+        else:
+            import base64 as _b64
+            data = _b64.b64decode(s)
+    if isinstance(data, (bytes, bytearray)):
+        if len(data) < 100:
+            raise ValueError(f"gorsel verisi cok kucuk ({len(data)} bayt)")
+        os.makedirs(os.path.dirname(cikti), exist_ok=True)
+        open(cikti, "wb").write(bytes(data))
+        return cikti
+    # PIL.Image veya numpy.ndarray
+    try:
+        from PIL import Image as _PILImage
+        if hasattr(data, "save") and hasattr(data, "size"):  # PIL.Image
+            os.makedirs(os.path.dirname(cikti), exist_ok=True)
+            data.convert("RGB").save(cikti, quality=92)
+            return cikti
+    except Exception:
+        pass
+    try:
+        import numpy as _np
+        from PIL import Image as _PILImage
+        arr = _np.asarray(data)
+        if arr.dtype.kind == "f":
+            arr = _np.clip(arr * 255, 0, 255).astype("uint8") if float(_np.max(arr)) <= 1.5 else _np.clip(arr, 0, 255).astype("uint8")
+        elif arr.dtype != _np.uint8:
+            arr = _np.clip(arr, 0, 255).astype("uint8")
+        if arr.ndim == 2:
+            img = _PILImage.fromarray(arr, mode="L").convert("RGB")
+        elif arr.ndim == 3 and arr.shape[2] >= 3:
+            img = _PILImage.fromarray(arr[:, :, :3])
+        else:
+            raise ValueError(f"desteklenmeyen ndarray bicimi: {arr.shape}")
+        os.makedirs(os.path.dirname(cikti), exist_ok=True)
+        img.save(cikti, quality=92)
+        return cikti
+    except Exception as e:
+        raise TypeError(f"gorsel donusu kaydedilemedi (tip={type(data).__name__}): {e}") from e
+
+
 def gorsel_uret(prompt, cikti, env, seed=None, force=False):
     """Gemini (16:9) -> Pollinations (1920x1080, seed'li) -> degrade yedek ile gorsel."""
     if not force and os.path.exists(cikti) and os.path.getsize(cikti) > 8000:
@@ -526,9 +597,7 @@ def gorsel_uret(prompt, cikti, env, seed=None, force=False):
             try:
                 _p2 = f"{prompt}, unique composition variation seed {seed}" if seed else prompt
                 data, _src = gb.gen_gemini(key, _p2, "gemini-3-pro-image", "16:9")
-                gb.save_bytes(data, os.path.join(os.path.dirname(cikti), "_g"))  # dogrula
-                open(cikti, "wb").write(data)
-                return cikti
+                return _gorseli_kaydet(data, cikti)
             except Exception as e:
                 print(f"  [gorsel] Gemini atlandi: {e}", flush=True)
                 if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or "Too Many Requests" in str(e):
@@ -537,8 +606,7 @@ def gorsel_uret(prompt, cikti, env, seed=None, force=False):
         elif _GEMINI_429["var"]:
             print("  [gorsel] Gemini 429 kilidi aktif; Pollinations'a geciliyor.", flush=True)
         data, _src = gb.gen_pollinations(prompt, width=1920, height=1080, seed=seed)
-        open(cikti, "wb").write(data)
-        return cikti
+        return _gorseli_kaydet(data, cikti)
     except Exception as e:
         print(f"  [gorsel] uretim basarisiz, degrade yedek: {e}", flush=True)
     # Son care: degrade + vinyet cizimi (asla cokmez)
@@ -820,7 +888,7 @@ def aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=None):
 
 def seo_paketi_uret(baslik, konu, bolum_basliklari, env=None, llm_fn=None):
     """LLM ile 3 paragraf ozet + yorum sorusu + 8-10 hashtag + 15 SEO etiketi paketi."""
-    env = env or ig.load_env()
+    env = env if isinstance(env, dict) else ig.load_env()
     if llm_fn is None:
         def llm_fn():
             import requests as _rq
@@ -925,7 +993,7 @@ def seo_paketi_uret(baslik, konu, bolum_basliklari, env=None, llm_fn=None):
 
 def seo_etiketleri_uret(baslik, konu, env=None, llm_fn=None):
     """LLM ile konuya ozgu 15-20 SEO etiketi; olmazsa deterministik yedek liste."""
-    env = env or ig.load_env()
+    env = env if isinstance(env, dict) else ig.load_env()
     if llm_fn is None:
         def llm_fn():
             import requests as _rq
@@ -1025,7 +1093,7 @@ def _telegram_bildir(env, kapak, baslik, url):
 
 
 def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, env=None):
-    env = env or ig.load_env()
+    env = env if isinstance(env, dict) else ig.load_env()
     if not konu:
         secim = trend.konu_sec(env=env, kaydet=False)
         konu, aci, kategori = secim["konu"], secim.get("aci", ""), secim.get("kategori", "")

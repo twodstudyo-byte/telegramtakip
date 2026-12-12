@@ -239,7 +239,7 @@ def llm_masal(konu, karakterler, env):
 
 
 def masal_uret(konu, karakterler, env=None, llm_fn=None):
-    env = env or ig.load_env()
+    env = env if isinstance(env, dict) else ig.load_env()
     fn = llm_fn or (lambda: llm_masal(konu, karakterler, env))
     try:
         s = fn()
@@ -456,7 +456,7 @@ def kapak_cizgi_uret(baslik, kart, cikti, env):
 
 # ---------------- ana akis ----------------
 def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
-    env = env or ig.load_env()
+    env = env if isinstance(env, dict) else ig.load_env()
     if not konu:
         konu = tema_sec(env)
     kart = karakter_karti(konu, env)
@@ -583,7 +583,7 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     mp4 = os.path.join(klasor, "cizgi_film.mp4")
     bolum_basliklari = [s.get("baslik") or "" for s in segmentler]
     video_renderle_cizgi(sahneeler, baslangiclar, segmentler, mix_wav, mp4)
-    seo = bu.seo_paketi_uret(baslik, konu, bolum_basliklari, env)
+    seo = bu.seo_paketi_uret(baslik=baslik, konu=konu, bolum_basliklari=bolum_basliklari, env=env)
     aciklama = bu.aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=seo)
     aciklama += (f"\n\nMüzik: {muzik.get('baslik')} — {muzik.get('lisans')} "
                  f"({muzik.get('kaynak')}: {muzik.get('kaynak_url')})")
