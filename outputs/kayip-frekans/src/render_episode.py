@@ -207,6 +207,19 @@ for s in sorted(BY_SHOT):
     SHOT_END[s] = SHOT_START[min(nxt)] if nxt else TOTAL
 
 
+ILK_SAHNE_HOOK_SN = 2.8   # ilk 3 sn kancasi: ilk sahnede 2,8 sn'de ani yakin-plan kesmesi
+GECIS_SN = 0.25           # sahne gecislerinde sinematik capraz gecis suresi
+
+
+def _kamera_u(shot, t, span):
+    """Kamera ilerleme orani; ilk sahnede hook kesmesiyle ani yakin plana atlar."""
+    yas = t - SHOT_START[shot]
+    u = clamp(yas / max(span, .01))
+    if shot == 0 and yas >= ILK_SAHNE_HOOK_SN:
+        u = 0.72 + 0.28 * clamp((yas - ILK_SAHNE_HOOK_SN) / max(span - ILK_SAHNE_HOOK_SN, .01))
+    return u
+
+
 def shot_at(t):
     s = 0
     for k in sorted(SHOT_START):
@@ -846,10 +859,11 @@ def _chunk_for(it, t):
 _SUB_SHADOW_CACHE = {}
 
 
-def draw_subtitle(cv, it, t, y0=1460):
+def draw_subtitle(cv, it, t, y0=1380):
     """Dinamik blok altyazi: metni maks 880px'e sarar (en fazla 2 satir), kutu yuksekligi satir sayisina gore.
 
-    Hapin alt kenari y0+118'de sabitlenir; satir arttikca hap yukari buyur (alt guvenli alan korunur).
+    Hapin alt kenari y0+118 = 1498'de sabitlenir; ekran altindan 422px (%22) yukarida
+    kalir (Reels/Shorts begen/yorum butonlari altyaziyi kapatmaz). Satir arttikca hap yukari buyur.
     """
     if it is None:
         return
@@ -860,10 +874,10 @@ def draw_subtitle(cv, it, t, y0=1460):
     if not words:
         return
     # --- otomatik satir kaydirma (piksel olcumuyle, maks 2 satir) ---
-    size = 58
+    size = 62
     lines = [chunk]
     f = font(size)
-    while size >= 36:
+    while size >= 40:
         f = font(size)
         lines, cur = [], ""
         for wd in words:
@@ -895,8 +909,8 @@ def draw_subtitle(cv, it, t, y0=1460):
         d.rounded_rectangle([pill_x0 + 6, pill_y0 - 46, pill_x0 + 6 + tw, pill_y0 - 8], radius=16, fill=tag_col + (245,))
         d.text((pill_x0 + 6 + tw / 2, pill_y0 - 27), tag_txt, fill=(255, 255, 255), font=tf, anchor="mm")
     # cam hap (glass): yukseklik satir sayisina gore dinamik
-    d.rounded_rectangle([pill_x0, pill_y0, pill_x1, pill_y1], radius=min(59, pill_h // 2), fill=(10, 12, 18, 165),
-                        outline=(255, 255, 255, 70), width=2)
+    d.rounded_rectangle([pill_x0, pill_y0, pill_x1, pill_y1], radius=min(59, pill_h // 2), fill=(8, 10, 16, 195),
+                        outline=(255, 255, 255, 110), width=2)
     sw = max(6, size // 9)
     space_w = d.textlength(" ", font=f)
     # yumusak golge katmani (blur) — satirlar+boyut basina onbellek
@@ -1003,7 +1017,7 @@ def draw_ab(cv, t, alpha):
         gy = AB_Y0 + y
         # --- buzlu cam: arkadaki kareyi bulaniklastir + koyulastir ---
         region = cv.crop((x0, gy, x0 + bw, gy + bh)).filter(ImageFilter.GaussianBlur(9))
-        dark = Image.new("RGBA", region.size, (12, 16, 24, 150))
+        dark = Image.new("RGBA", region.size, (8, 11, 18, 190))
         region = Image.alpha_composite(region.convert("RGBA"), dark)
         mask = Image.new("L", region.size, 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, bw, bh], radius=34, fill=int(255 * alpha))
@@ -1011,22 +1025,22 @@ def draw_ab(cv, t, alpha):
         layer.alpha_composite(region, (x0, y))
         d = ImageDraw.Draw(layer, "RGBA")
         # kenar isigi (pulse)
-        ea = int(alpha * (170 + 70 * (0.5 + 0.5 * math.sin(t * 3.4 + idx * 1.6))))
-        d.rounded_rectangle([x0, y, x0 + bw, y + bh], radius=34, outline=(255, 255, 255, ea), width=3)
+        ea = int(alpha * (205 + 50 * (0.5 + 0.5 * math.sin(t * 3.4 + idx * 1.6))))
+        d.rounded_rectangle([x0, y, x0 + bw, y + bh], radius=34, outline=(255, 255, 255, ea), width=4)
         # sol vurgu cubugu
         d.rounded_rectangle([x0 + 3, y + 14, x0 + 17, y + bh - 14], radius=7, fill=accent + (int(240 * alpha),))
         # harf rozeti (cam halka)
         d.ellipse([x0 + 36, y + 26, x0 + 118, y + bh - 26], fill=(255, 255, 255, int(38 * alpha)),
                   outline=accent + (int(235 * alpha),), width=4)
-        d.text((x0 + 77, y + bh // 2 + 2), letter, fill=(255, 255, 255, int(255 * alpha)), font=font(56), anchor="mm",
-               stroke_width=5, stroke_fill=(10, 12, 18, int(200 * alpha)))
-        bsz = 52
+        d.text((x0 + 77, y + bh // 2 + 2), letter, fill=(255, 255, 255, int(255 * alpha)), font=font(60), anchor="mm",
+               stroke_width=6, stroke_fill=(10, 12, 18, int(220 * alpha)))
+        bsz = 56
         bf_big = font(bsz)
         while bsz > 30 and d.textlength(big, font=bf_big) > bw - 185:
             bsz -= 2
             bf_big = font(bsz)
         d.text((x0 + 146, y + bh // 2 - 27), big, fill=(255, 255, 255, int(255 * alpha)), font=bf_big, anchor="lm",
-               stroke_width=5, stroke_fill=(10, 12, 18, int(200 * alpha)))
+               stroke_width=6, stroke_fill=(10, 12, 18, int(220 * alpha)))
         d.text((x0 + 148, y + bh // 2 + 35), small, fill=(255, 255, 255, int(225 * alpha)), font=font(33, False), anchor="lm",
                stroke_width=3, stroke_fill=(10, 12, 18, int(180 * alpha)))
         y += bh + 20
@@ -1111,6 +1125,36 @@ def monitor_flicker(cv, t, shot):
     return
 
 
+def _onceki_temel_kare(prev):
+    """Bir onceki sahnenin bitis karesini (capraz gecis kaynagi) doner."""
+    if prev in SAHNE_BIG:
+        _img, _xf = _sahne_kare(prev, SHOT_END[prev] - 0.01, 1.0)
+        return _sahne_grade(_img)
+    _bg, _fx, _fy, _push = SHOT_BG[prev]
+    return bg_frame(_bg, _fx, _fy, 1.0 if _push else 0.0)
+
+
+def _gecis_uygula(cv, t, shot):
+    """Sahne baslangicindaki ilk 0,25 sn'de onceki kareden capraz gecis yapar."""
+    _baslangic = SHOT_START.get(shot, 0.0)
+    _gecen = t - _baslangic
+    if shot == 0 or _gecen < 0 or _gecen >= GECIS_SN:
+        return cv
+    _onceki = [s for s in sorted(SHOT_START) if s < shot]
+    if not _onceki:
+        return cv
+    try:
+        _onceki_img = _onceki_temel_kare(_onceki[-1])
+        return Image.blend(_onceki_img.convert("RGBA"), cv.convert("RGBA"), ease(_gecen / GECIS_SN))
+    except Exception:
+        return cv
+
+
+def _ab_alpha(t):
+    """A/B kartlari son 4 sn'de belirir (kisa fade-in ile)."""
+    return ease((t - (TOTAL - 4.0)) / 0.35)
+
+
 def draw_frame(t):
     shot = shot_at(t)
     it = BY_SHOT[shot]
@@ -1119,7 +1163,7 @@ def draw_frame(t):
     if shot in SAHNE_BIG:
         _bgname_s, _fxs, _fys, _pushs = SHOT_BG[shot]
         _spans = max(SHOT_END[shot] - SHOT_START[shot], .01)
-        _us = clamp((t - SHOT_START[shot]) / _spans)
+        _us = _kamera_u(shot, t, _spans)
         _ucam = ease(_us) if _pushs else 1 - ease(_us)
         _img_s, _xform_s = _sahne_kare(shot, t, _ucam)
         cv = _sahne_grade(_img_s)
@@ -1136,10 +1180,11 @@ def draw_frame(t):
             _blink_s = 0.0 if shot == 5 else _kirpma_zarfi(t)
             if _amp_s > 0.03 or _blink_s > 0.05:
                 cv = _yuz_animasyonu(cv, shot, t, _xform_s, _amp_s, _blink_s, freeze=(shot == 5))
+        cv = _gecis_uygula(cv, t, shot)
         if shot != 0:
             draw_title(cv, t)
         if shot == 5:
-            draw_ab(cv, t, ease((t - (it["start"] - 0.25)) / 0.45))
+            draw_ab(cv, t, _ab_alpha(t))
         monitor_flicker(cv, t, shot)
         cv.alpha_composite(dust_layer(t))
         if _dis_mekan_mi(shot):
@@ -1153,14 +1198,16 @@ def draw_frame(t):
         bg_name4, fx4, fy4, _p4 = SHOT_BG[4]
         span4 = max(SHOT_END[shot] - SHOT_START[shot], .01)
         cv = bg_frame(bg_name4, fx4, fy4, ease(clamp((t - SHOT_START[shot]) / span4)))
+        cv = _gecis_uygula(cv, t, shot)
         draw_phone_ui(cv, t, subtitle_item(t) or it)
         draw_title(cv, t)
         return cv
     bg_name, fx, fy, push = SHOT_BG[shot]
     span = max(SHOT_END[shot] - SHOT_START[shot], .01)
-    u_time = clamp((t - SHOT_START[shot]) / span)
+    u_time = _kamera_u(shot, t, span)
     u_cam = ease(u_time) if push else 1.0 - ease(u_time)
     cv = bg_frame(bg_name, fx, fy, u_cam)
+    cv = _gecis_uygula(cv, t, shot)
     # karakter
     pass  # Faz-3: geometrik kukla kaldirildi; karakter tam sahne karesinin icindedir
     # aksesuarlar (yeni viral kurgu: 0 dis ses / 1 el yazisi sok / 2 not close-up / 3 panik / 5 final)
@@ -1182,7 +1229,7 @@ def draw_frame(t):
     elif shot == 5:
         draw_title(cv, t)
         draw_metal_box(cv, 205, 1085, 230, 150, EVENTS["freeze"] - 0.05)
-        a = ease((t - (it["start"] - 0.25)) / 0.45)
+        a = _ab_alpha(t)
         draw_ab(cv, t, a)
     monitor_flicker(cv, t, shot)
     cv.alpha_composite(dust_layer(t))
@@ -1193,7 +1240,7 @@ def draw_frame(t):
     elif shot == 5:
         draw_subtitle(cv, sub, t)
     elif shot == 0:
-        draw_subtitle(cv, sub, t, y0=1460)  # kutunun altina tasmasin
+        draw_subtitle(cv, sub, t)  # guvenli alan varsayilani (alt kenardan %22 yukari)
     elif shot == 4:
         pass  # mesaj zaten telefon ekraninda tam gorunur
     else:

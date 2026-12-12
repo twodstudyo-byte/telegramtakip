@@ -386,6 +386,19 @@ def freeze_sting(dur=1.1):
     return (x * 0.45 + boom).astype(np.float32)
 
 
+def whoosh(dur=0.28):
+    """Sahne gecisi gerilim vurusu: dusen frekansli gurultu supurmeli (whoosh)."""
+    n = int(dur * SR)
+    rng = np.random.default_rng(23)
+    t = np.arange(n) / SR
+    zarf = np.sin(np.pi * np.clip(t / dur, 0, 1)) ** 2  # yumuşak basla/bitir
+    gurultu = rng.normal(0, 0.55, n).astype(np.float32)
+    # gurultuyu basit integrasyonla yumusat (dusuk gecis hissi)
+    gurultu = np.convolve(gurultu, np.ones(24) / 24, mode="same").astype(np.float32)
+    chirp = np.sin(2 * np.pi * (760 * t - 1150 * t * t / max(dur, 0.01))).astype(np.float32) * 0.16
+    return ((gurultu + chirp) * zarf).astype(np.float32)
+
+
 def add(track, sig, at_sec, gain=1.0):
     s = int(at_sec * SR)
     e = min(len(track), s + len(sig))
@@ -446,15 +459,18 @@ def main():
         "door_handle": round(s5_start - 0.30, 3),
         "freeze": round(s5_start - 0.15, 3),
         "drone_start": round(by_shot[2]["start"], 3),
+        # Sahne gecisleri + ilk-sahne hook kesmesi (2,8 sn) icin whoosh vurulari
+        "whoosh": sorted({round(x["start"] - x["pre"], 3) for x in items[1:]} | {2.8}),
     }
 
     n = int(total * SR)
     track = np.zeros(n, dtype=np.float32)
 
-    # Konusma katmani + ducking zarfi
+    # Konusma katmani + ducking zarfi (kapanis replikleri seste vurgulanir)
     speech = np.zeros(n, dtype=np.float32)
     for it, data in zip(items, wavs):
-        add(speech, data, it["start"], 1.0)
+        _kazanc = 1.12 if it["i"] == items[-1]["i"] else 1.0
+        add(speech, data, it["start"], _kazanc)
     blk = 1024
     nb = int(math.ceil(n / blk))
     pad = np.pad(np.abs(speech), (0, nb * blk - n))
@@ -466,11 +482,15 @@ def main():
     xs = np.linspace(0, nb - 1, n)
     env = np.interp(xs, np.arange(nb), env_blk).astype(np.float32)
 
-    # Yagmur: konusma RMS'inin %12 seviyesinde (approx -18.4 dB) + konusmada ekstra ducking
+    # Sidechain ducking (RMS zarf otomasyonu): ambiyans/muzik konusma aninda
+    # taban %12 RMS'den 0.525 katina iner -> konusmayla birlikte yaklasik -24 dB.
+    _DUCK = 0.475  # konusmada gain = 1-0.475*1 = 0.525 (-5,6 dB ek kisma)
+
+    # Yagmur: konusma RMS'inin %12 seviyesinde + sidechain ducking
     rain_raw = rain_bed(total)[:n]
     rain_rms = float(np.sqrt((rain_raw ** 2).mean())) or 1.0
     rain_scaled = rain_raw * (float(ref) * 0.12 / rain_rms)
-    rain_gain = (1.0 - 0.65 * env)
+    rain_gain = (1.0 - _DUCK * env)
     add(track, rain_scaled * rain_gain, 0, 1.0)
 
     for tt in events["thunder"]:
@@ -491,10 +511,13 @@ def main():
     if drone_len > 0:
         add(track, drone(drone_len), events["drone_start"], 0.70)
     add(track, freeze_sting(), events["freeze"], 0.85)
+    for _wt in events.get("whoosh", []):
+        add(track, whoosh(), _wt, 0.20)
+    add(track, whoosh(), max(0.0, total - 4.05), 0.22)  # A/B final karti vurgusu
 
     track += speech
 
-    # Fon muzigi: konusma RMS'inin %12 seviyesinde + konusmada hafif ducking
+    # Fon muzigi: konusma RMS'inin %12 seviyesinde + sidechain ducking (yagmurla ayni zarf)
     fon_path = next((os.path.join(EP, "assets", "music", fn) for fn in ("fon.mp3", "fon.wav", "fon.ogg")
                      if os.path.exists(os.path.join(EP, "assets", "music", fn))), None)
     if fon_path:
@@ -510,7 +533,7 @@ def main():
                 pos += len(music)
             tiled *= np.linspace(1.0, 0.85, n)
             mrms = float(np.sqrt((tiled ** 2).mean())) or 1.0
-            music_gain = (1.0 - 0.35 * env)
+            music_gain = (1.0 - _DUCK * env)
             music_scaled = tiled * (float(ref) * 0.12 / mrms) * music_gain
             track += music_scaled
             print(f"Fon muzigi mikslendi: {fon_path} (konusmanin %12 RMS'i)")
@@ -526,9 +549,11 @@ def main():
 
     peak = float(np.max(np.abs(track))) or 1.0
     track = np.tanh(track * (0.92 / peak * 1.15)) * 0.95
+    # -14 LUFS hedefi (RMS vekili) + -1 dB tepe tavani (0.89)
     rms0 = float(np.sqrt((track ** 2).mean())) or 1.0
-    gain = min(2.2, 10 ** ((-16.5 - 20 * math.log10(rms0)) / 20))
-    track = np.tanh(track * gain) * 0.97
+    gain = min(3.2, 10 ** ((-14.0 - 20 * math.log10(rms0)) / 20))
+    track = np.tanh(track * gain) * 0.89
+    print(f"Ses miksaji: -14 LUFS hedefi, tepe tavani -1 dB (gain x{gain:.2f})")
 
     out = os.path.join(EP, "soundtrack.wav")
     with wave.open(out, "wb") as wf:

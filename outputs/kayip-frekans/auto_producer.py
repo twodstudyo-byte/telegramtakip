@@ -1072,7 +1072,20 @@ def _sahne_promptu(lin, prof, pal):
         _ic = "dry indoor workshop interior" if ("atölye" in _mekan_l or "workshop" in _mekan_l) else "dry indoor interior"
         _konusma = (", character facing towards camera, front-facing close-up portrait, clear visible mouth and eyes, "
                     + _ic + ", no rain inside")
+    _a = prof.get("ana_karakter") or {}
+    _i = prof.get("ikinci_karakter") or {}
+    _kilit = (
+        "CONSISTENCY LOCK (identical in EVERY frame): "
+        f"main character {_a.get('isim') or 'main character'} — {_a.get('yas_grubu', '')} {_a.get('cinsiyet', '')}, "
+        f"{_a.get('sac_stili', '')} {_a.get('sac_rengi', '')} hair, {_a.get('sakal_biyik', '')}, "
+        f"wearing {_a.get('kiyafet_tipi', '')} {_a.get('kiyafet_rengi', '')}, {_a.get('aksesuar', '')}; "
+        f"second character {_i.get('isim') or ''} — {_i.get('gorunum_ozeti', '')} ({_i.get('rol', '')}) if visible, same design; "
+        f"location is always {mekan} with the same layout, palette {pal.get('ana_arka_plan_rengi', '')}, "
+        f"single light source in {pal.get('tek_isik_kaynagi_rengi', '')}; "
+        "same face, same proportions, same outfit and colors, graphic-novel ink outlines with cel shading, "
+        "no redesign, no new characters, no costume or hairstyle changes between frames")
     return (f"{SAHNE_STIL}, {eylem}. Character in scene: {tarif}. "
+            f"{_kilit}. "
             f"Story beat: {str(lin.get('text', ''))[:110]}. Setting: {mekan}. Atmosphere: {atm}, single light source{'' if _konusma else ''}. "
             "character fully integrated into the scene with natural shadows and lighting"
             f"{_konusma}, "
