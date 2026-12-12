@@ -3,7 +3,7 @@
   "bolum": 1,
   "aktif": true,
   "bolum_adi": "Gelecekten Gelen Anons",
-  "durum": "baslangic",
+  "durum": "oylama_aktif",
   "seed_kanca": "Gece yarisi atolyede eski polis telsizi calisir; tam 24 saat sonrasinin tarihiyle kendi atoylesinin adresine cinayet ihbari gecer ve supheli olarak kendi adi okunur; hemen ardindan atolyenin kapisi calar.",
   "secenekler": {
     "A": "Telsizi kapat ve kac!",
@@ -112,10 +112,18 @@
   "islenen_comment_ids": [],
   "yanitlanan_comment_ids": [],
   "published_media_ids": [],
-  "published_premieres": [],
+  "published_premieres": [
+    {
+      "dizi": "KAYIP FREKANS",
+      "bolum": 1,
+      "media_id": "Tm35E9r6vYE",
+      "dosya": "bolum1_final.mp4",
+      "platform": "youtube"
+    }
+  ],
   "series_status": {
     "KAYIP FREKANS": {
-      "son_yayinlanan_bolum": 0,
+      "son_yayinlanan_bolum": 1,
       "media_ids": []
     }
   }

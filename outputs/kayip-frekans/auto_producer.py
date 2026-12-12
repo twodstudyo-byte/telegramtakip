@@ -1406,7 +1406,8 @@ def yayin_sonrasi_guncelle(r, bolum_no, seri_adi, dosya_adi, meta):
                     "oylar": state.get("oylar"), "secenekler": state.get("secenekler")}
             for k in list(state.keys()):
                 if str(k).endswith("_dallari"):
-                    snap[k] = state.pop(k)
+                    # Dallari kopyala ama state'te tut: sonraki bolumun devami buna bagli.
+                    snap[k] = state[k]
             gecmis.append(snap)
             state["gecmis_bolumler"] = gecmis
     state["bolum"] = int(bolum_no)
