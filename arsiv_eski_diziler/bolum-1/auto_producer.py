@@ -1427,6 +1427,47 @@ def yayin_sonrasi_guncelle(r, bolum_no, seri_adi, dosya_adi, meta):
           "oylama yeni bolum icin sifirlandi.")
 
 
+def _son_medya_kaydet(mp4, kapak, bolum_no, seri_adi, baslik):
+    """Final videoyu/kapagi repo data/media_tmp/ altina kopyalar + onay kaydini yerel yazar.
+
+    Boylece Render yeniden baslasa bile telegram_ajan depodaki kayit + medyayla
+    onay akisini kurtarabilir (bkz. telegram_ajan._onay_kurtar_ve_indir).
+    """
+    try:
+        import shutil as _sh
+        from datetime import datetime as _dt, timedelta as _td
+        _ust = os.path.dirname(BASE)
+        _kok = os.path.dirname(_ust) if os.path.basename(_ust) == "outputs" else _ust
+        _dizin = os.path.join(_kok, "data", "media_tmp")
+        os.makedirs(_dizin, exist_ok=True)
+        _mp4_rel, _kapak_rel = None, None
+        if mp4 and os.path.exists(mp4):
+            _sh.copyfile(mp4, os.path.join(_dizin, "son_bolum.mp4"))
+            _mp4_rel = "data/media_tmp/son_bolum.mp4"
+        if kapak and os.path.exists(kapak):
+            _sh.copyfile(kapak, os.path.join(_dizin, "son_kapak.jpg"))
+            _kapak_rel = "data/media_tmp/son_kapak.jpg"
+        _kayit_yolu = os.path.join(_kok, "data", "onay_bekleyen.json")
+        _mevcut = {}
+        try:
+            _mevcut = json.load(open(_kayit_yolu, encoding="utf-8")) or {}
+        except Exception:
+            pass
+        _mevcut["pending"] = {
+            "folder": os.path.abspath(BASE), "mp4": _mp4_rel, "kapak": _kapak_rel,
+            "seri_adi": seri_adi, "seri_no": 1, "bolum_no": int(bolum_no), "baslik": baslik or "",
+            "created_at": _dt.now().isoformat(timespec="seconds"),
+            "expires_at": (_dt.now() + _td(hours=2)).isoformat(timespec="seconds"),
+            "kurtarma": "producer_son_medya"}
+        os.makedirs(os.path.dirname(_kayit_yolu), exist_ok=True)
+        json.dump(_mevcut, open(_kayit_yolu, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+        print(f"Son medya kaydedildi: {_mp4_rel or '-'} + onay kaydi -> data/onay_bekleyen.json")
+        return _mevcut["pending"]
+    except Exception as e:
+        print(f"UYARI: son medya/onay kaydi yazilamadi ({e})")
+        return None
+
+
 def son_uretim_yaz(bolum_no, seri_adi, baslik, mp4, kapak, mod):
     _kok = os.path.dirname(os.path.dirname(BASE)) if os.path.basename(os.path.dirname(BASE)) == "outputs" else BASE
     data = {"bolum_no": int(bolum_no), "seri_adi": seri_adi, "baslik": baslik,
@@ -1602,6 +1643,7 @@ def main():
                                                  seri_no=args.seri_no, bolum_no=args.bolum_no, baslik=args.baslik)
             if not sonuc:
                 raise SystemExit("Telegram onizleme gonderilemedi (TELEGRAM_BOT_TOKEN / TELEGRAM_ADMIN_ID yok).")
+            _son_medya_kaydet(mp4, kapak, args.bolum_no, args.seri_adi, args.baslik)
             print("Onizleme Telegram'a gonderildi; 'Onayla' yazarsan yayinlanir (2 saatte yanit yoksa otomatik).")
         except SystemExit:
             raise

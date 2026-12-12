@@ -356,6 +356,44 @@ def _yayin_ozeti_satiri(ad, s):
     return f"{ad}: hata ({s.get('hata') or s.get('neden') or 'bilinmiyor'})"
 
 
+def _gh_indir(uzak_yol, yerel_yol):
+    """Depodaki dosyayi yerel yola indirir (base64 icerik). Basarida True."""
+    try:
+        import base64 as _b64
+        _resp = _gh_api("GET", uzak_yol)
+        if not _resp or _resp.get("__404__"):
+            return False
+        _icerik = _b64.b64decode(_resp.get("content") or "")
+        os.makedirs(os.path.dirname(os.path.abspath(yerel_yol)), exist_ok=True)
+        open(yerel_yol, "wb").write(_icerik)
+        return True
+    except Exception as e:
+        print(f"UYARI: GitHub indirme basarisiz ({uzak_yol}): {e}")
+        return False
+
+
+def _onay_kurtar_ve_indir(cfg):
+    """Depodaki data/onay_bekleyen.json + data/media_tmp/* dosyalarini indirip pend kurar."""
+    _kayit = _gh_uzak_yukle()
+    if not _kayit or not _kayit.get("pending"):
+        return None
+    _mp4_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_bolum.mp4")
+    _kapak_yerel = os.path.join(PROJECT_ROOT, "data", "media_tmp", "son_kapak.jpg")
+    if not os.path.exists(_mp4_yerel):
+        _gh_indir("data/media_tmp/son_bolum.mp4", _mp4_yerel)
+    if not os.path.exists(_kapak_yerel):
+        _gh_indir("data/media_tmp/son_kapak.jpg", _kapak_yerel)
+    if not os.path.exists(_mp4_yerel):
+        print("Kurtarma: depodaki son_bolum.mp4 indirilemedi; yayinlanamaz.")
+        return None
+    pend = dict(_kayit["pending"])
+    pend["folder"] = BASE
+    pend["mp4"] = os.path.abspath(_mp4_yerel)
+    pend["kapak"] = os.path.abspath(_kapak_yerel) if os.path.exists(_kapak_yerel) else pend.get("kapak")
+    pend["kurtarma"] = "github_media_tmp"
+    return pend
+
+
 def publish_pending(cfg):
     state = load_pending()
     pend = state.get("pending")
@@ -385,6 +423,8 @@ def publish_pending(cfg):
                  "yayin_at": datetime.now().isoformat(timespec="seconds"), "coklu_platform": coklu})
     state["history"] = hist
     state.pop("pending", None)
+    state["son_yayin"] = {"durum": "yayinlandi", "media_id": mid, "permalink": permalink,
+                          "yayin_at": datetime.now().isoformat(timespec="seconds")}
     save_pending(state)
     # Dizi + merkez durumlarini guncelle (yayinlananlar listesi / yorum taramasi icin)
     try:
@@ -1127,8 +1167,8 @@ def main():
                 # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
                 _komut = _hizli_komut(text)
                 if _komut == "onay":
-                    if not pend:
-                        _kurt = _son_uretimden_kurtar(cfg)
+                    if not pend or (pend.get("mp4") and not os.path.exists(str(pend.get("mp4")))):
+                        _kurt = _onay_kurtar_ve_indir(cfg) or _son_uretimden_kurtar(cfg)
                         if _kurt:
                             _st = load_pending()
                             _st["pending"] = _kurt

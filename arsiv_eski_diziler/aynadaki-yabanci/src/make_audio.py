@@ -45,7 +45,7 @@ EP = os.path.dirname(HERE)                       # outputs/bolum-1
 VOICE_DIR = os.path.join(EP, "assets", "voice")
 os.makedirs(VOICE_DIR, exist_ok=True)
 SR = 44100
-STABILITY = 0.30  # AGENTS: dengeli stability (tum replikler, onbellek anahtarina dahil)
+STABILITY = 0.45  # AGENTS: dengeli stability (tum replikler, onbellek anahtarina dahil)
 
 
 def find_key():
@@ -188,17 +188,26 @@ def _tts_duzelt(text):
     return _re2.sub(r"\btelsiz\b", _repl, str(text), flags=_re2.IGNORECASE)
 
 
+def _tts_temizle(text):
+    """Noktalama/duraksama temizligi: uzun tireler ve noktali virgul dogal nefes bosluguna doner."""
+    import re as _re3
+    s = str(text or "")
+    s = s.replace("\u2014", ", ").replace("\u2013", ", ").replace("\u2015", ", ")
+    s = s.replace(";", ",")
+    s = _re3.sub(r"\s+", " ", s).strip()
+    s = _re3.sub(r"\s+([,.!?])", r"\1", s)
+    return s
+
+
 def tts_once(key, vid, tts_text, stab, speed, sp):
-    """eleven_v3 oncelikli; basarisizsa eleven_multilingual_v2'ye duser."""
-    order = ["eleven_v3", "eleven_multilingual_v2"]
-    if sp in _MODEL_OK:
-        order = [_MODEL_OK[sp]] + [m for m in order if m != _MODEL_OK[sp]]
+    """Model sabit: eleven_multilingual_v2 (dogal Turkce tonlama)."""
+    order = ["eleven_multilingual_v2"]
     last_err = None
     for model in order:
-        clean = _tts_duzelt(tts_text if model == "eleven_v3" else re.sub(r"\[[^\]]+\]", "", tts_text).strip())
-        # Standart: stability STABILITY (0.30), style 0.75 (duygulu ama net)
+        clean = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", tts_text).strip()))
+        # Standart: stability STABILITY (0.45), style 0.35 (duygulu ama net)
         stab_v = STABILITY
-        style_v = 0.80
+        style_v = 0.35
         body = {
             "text": clean,
             "model_id": model,
@@ -207,7 +216,7 @@ def tts_once(key, vid, tts_text, stab, speed, sp):
                 "similarity_boost": 0.78,
                 "style": style_v,
                 "use_speaker_boost": True,
-                "speed": speed,
+                "speed": 0.94,
             },
         }
         try:
