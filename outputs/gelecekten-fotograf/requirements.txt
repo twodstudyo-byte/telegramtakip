@@ -10,3 +10,5 @@ google-genai>=1.0
 python-dotenv>=1.0
 Flask>=3.0
 imageio-ffmpeg>=0.5
+# Haar cascade yuz tespiti icin (5.x cascade xml icermez, 4.x gerekli)
+opencv-python-headless>=4.8,<5

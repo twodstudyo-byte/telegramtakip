@@ -352,6 +352,146 @@ SHOT_BG = {
 _BG_FRAME_CACHE = {}
 
 
+_YUZ_VERI = {}
+_ON_YUZ_CASCADE = None
+_PROFIL_CASCADE = None
+_GOZ_CASCADE = None
+
+
+def _yuz_bul(shot):
+    """Sahne karesinde bir kez yuz/agiz/goz kutularini bulur (buyuk gorsel koordinatlari); yoksa None."""
+    if shot in _YUZ_VERI:
+        return _YUZ_VERI[shot]
+    _YUZ_VERI[shot] = None
+    try:
+        import cv2 as _cv2
+        global _ON_YUZ_CASCADE, _PROFIL_CASCADE, _GOZ_CASCADE
+        if _ON_YUZ_CASCADE is None:
+            _base = _cv2.data.haarcascades
+            _ON_YUZ_CASCADE = _cv2.CascadeClassifier(os.path.join(_base, "haarcascade_frontalface_default.xml"))
+            _PROFIL_CASCADE = _cv2.CascadeClassifier(os.path.join(_base, "haarcascade_profileface.xml"))
+            _GOZ_CASCADE = _cv2.CascadeClassifier(os.path.join(_base, "haarcascade_eye.xml"))
+            if _ON_YUZ_CASCADE.empty():
+                raise RuntimeError("cascade yuklenemedi")
+        _big = SAHNE_BIG[shot]
+        _arr = np.asarray(_big.convert("RGB"))
+        _gray = _cv2.cvtColor(_arr, _cv2.COLOR_RGB2GRAY)
+        _gray = _cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(_gray)
+        _gray = _cv2.GaussianBlur(_gray, (3, 3), 0)
+        _Himg = max(1, _gray.shape[0])
+
+        def _adaylar(gray, casc):
+            r = casc.detectMultiScale(gray, scaleFactor=1.05, minNeighbors=3, minSize=(48, 48))
+            return [tuple(int(v) for v in f) for f in (r.tolist() if hasattr(r, "tolist") else [])]
+
+        _cands = _adaylar(_gray, _ON_YUZ_CASCADE) or _adaylar(_gray, _PROFIL_CASCADE)
+        if not _cands:
+            _gf = _cv2.flip(_gray, 1)
+            _tw = _gray.shape[1]
+            _cands = [(_tw - (x + w), y, w, h) for (x, y, w, h) in _adaylar(_gf, _PROFIL_CASCADE)]
+        if not _cands:
+            return None
+        _en_iyi = None
+        for (x, y, w, h) in sorted(_cands, key=lambda f: -(f[2] * f[3]))[:4]:
+            _cy = (y + h / 2) / _Himg
+            if _cy > 0.68:
+                continue
+            _eyes = []
+            try:
+                _roi = _gray[y:y + int(h * 0.55), x:x + w]
+                _er = _GOZ_CASCADE.detectMultiScale(_roi, scaleFactor=1.1, minNeighbors=6,
+                                                     minSize=(max(12, int(w * 0.08)), max(8, int(h * 0.05))))
+                _eyes = [tuple(int(v) for v in e) for e in (_er.tolist() if hasattr(_er, "tolist") else [])]
+            except Exception:
+                pass
+            _skor = w * h * (1.6 if _eyes else 1.0) * (1.0 - 0.4 * _cy)
+            if _en_iyi is None or _skor > _en_iyi[0]:
+                _en_iyi = (_skor, (x, y, w, h), _eyes)
+        if _en_iyi is None:
+            return None
+        _skor, (x, y, w, h), _eyes = _en_iyi
+        _agiz = (x + int(w * 0.22), y + int(h * 0.68), x + int(w * 0.78), y + int(h * 0.97))
+        if _eyes:
+            _gozler = [(x + ex, y + ey, x + ex + ew, y + ey + eh) for (ex, ey, ew, eh) in _eyes[:2]]
+        else:
+            _gozler = [(x + int(w * 0.16), y + int(h * 0.32), x + int(w * 0.42), y + int(h * 0.50)),
+                       (x + int(w * 0.58), y + int(h * 0.32), x + int(w * 0.84), y + int(h * 0.50))]
+        _YUZ_VERI[shot] = {"yuz": (x, y, w, h), "agiz": _agiz, "gozler": _gozler}
+        print("YUZ", shot, _YUZ_VERI[shot])
+    except Exception as e:
+        print(f"UYARI: yuz tespiti basarisiz shot{shot} ({e}); animasyonsuz devam")
+        _YUZ_VERI[shot] = None
+    return _YUZ_VERI[shot]
+
+
+def _kirpma_zarfi(t):
+    """Her ~3,7 sn'de bir 140ms'lik yumusak kirpma zarfi (0..1)."""
+    ph = t % 3.7
+    return math.sin(ph / 0.14 * math.pi) if ph < 0.14 else 0.0
+
+
+def _yumusak_yapistir(cv, parca, x, y):
+    from PIL import ImageChops
+    _m = Image.new("L", parca.size, 0)
+    _md = ImageDraw.Draw(_m)
+    _md.rounded_rectangle([0, 0, parca.width, parca.height],
+                          radius=max(1, min(parca.width, parca.height) // 3), fill=255)
+    _m = _m.filter(ImageFilter.GaussianBlur(3))
+    _p = parca.convert("RGBA")
+    _p.putalpha(ImageChops.multiply(_p.split()[3], _m))
+    cv.alpha_composite(_p, (int(x), int(y)))
+    return cv
+
+
+def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
+    """Agiz bolgesine jaw-drop + ic golge, gozlere kirpma bandi (feather maskeli, komsu karelerle uyumlu)."""
+    from PIL import ImageChops
+    yuz = _yuz_bul(shot)
+    if yuz is None:
+        return cv
+    x0, y0, ww, wh = xform
+
+    def _cev(box):
+        bx0, by0, bx1, by1 = box
+        return (int((bx0 - x0) * W / ww), int((by0 - y0) * H / wh),
+                int((bx1 - x0) * W / ww), int((by1 - y0) * H / wh))
+
+    if amp > 0.03 and not freeze:
+        mx0, my0, mx1, my1 = _cev(yuz["agiz"])
+        _fx, _fy, _fw, _fh = yuz["yuz"]
+        _fy1 = min(H, int((_fy + _fh - y0) * H / wh))
+        mx0 = max(0, mx0); my0 = max(0, my0); mx1 = min(W, mx1)
+        if mx1 - mx0 > 10 and _fy1 - my0 > 14:
+            _dy = int(11 * amp)
+            _cy0 = my1 - max(4, int((my1 - my0) * 0.25))
+            if _fy1 - _cy0 > 8 and _dy > 1:
+                _cene = cv.crop((mx0, _cy0, mx1, _fy1))
+                _yumusak_yapistir(cv, _cene, mx0, _cy0 + _dy)
+            _ew = max(8, int((mx1 - mx0) * 0.62))
+            _eh = max(4, int((my1 - my0) * (0.25 + 0.65 * amp)))
+            _cxm = (mx0 + mx1) // 2
+            _cym = (my0 + my1) // 2
+            _golge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            _gd = ImageDraw.Draw(_golge)
+            _gd.ellipse([_cxm - _ew // 2, _cym - _eh // 2, _cxm + _ew // 2, _cym + _eh // 2],
+                        fill=(24, 9, 9, int(200 * min(1.0, amp + 0.15))))
+            cv.alpha_composite(_golge.filter(ImageFilter.GaussianBlur(3)))
+    if blink > 0.05 and not freeze:
+        for _g in yuz["gozler"]:
+            gx0, gy0, gx1, gy1 = _cev(_g)
+            gx0 = max(0, gx0); gy0 = max(0, gy0); gx1 = min(W, gx1); gy1 = min(H, gy1)
+            if gx1 - gx0 > 8 and gy1 - gy0 > 5:
+                _kapak = Image.new("RGBA", (gx1 - gx0, gy1 - gy0), (28, 19, 15, int(195 * blink)))
+                _m = Image.new("L", _kapak.size, 0)
+                _md = ImageDraw.Draw(_m)
+                _md.rounded_rectangle([0, 0, _kapak.width, _kapak.height],
+                                      radius=min(_kapak.width, _kapak.height) // 2, fill=255)
+                _m = _m.filter(ImageFilter.GaussianBlur(3))
+                _kapak.putalpha(ImageChops.multiply(_kapak.split()[3], _m))
+                cv.alpha_composite(_kapak, (gx0, gy0))
+    return cv
+
+
 def _sahne_kare(shot, t, u):
     """Tam sahne karesinde motion-comic kamera: push-in/pan + gerilimde mikro el kamerasi salinimi."""
     big = SAHNE_BIG[shot]
@@ -365,7 +505,7 @@ def _sahne_kare(shot, t, u):
     _pan = (float(u) - 0.5) * span_x * 0.08
     x0 = int(clamp(span_x / 2 + _pan + _sx - win_w / 2, 0, bw - win_w))
     y0 = int(clamp(span_y / 2 + _sy - win_h / 2, 0, bh - win_h))
-    return big.crop((x0, y0, x0 + win_w, y0 + win_h)).resize((W, H), Image.LANCZOS).convert("RGBA")
+    return big.crop((x0, y0, x0 + win_w, y0 + win_h)).resize((W, H), Image.LANCZOS).convert("RGBA"), (x0, y0, win_w, win_h)
 
 
 def bg_frame(*a, **k):
@@ -929,7 +1069,17 @@ def draw_frame(t):
         _spans = max(SHOT_END[shot] - SHOT_START[shot], .01)
         _us = clamp((t - SHOT_START[shot]) / _spans)
         _ucam = ease(_us) if _pushs else 1 - ease(_us)
-        cv = _sahne_grade(_sahne_kare(shot, t, _ucam))
+        _img_s, _xform_s = _sahne_kare(shot, t, _ucam)
+        cv = _sahne_grade(_img_s)
+        _amp_s = 0.0
+        if active is not None and active.get("speaker") == "mert" and shot != 5:
+            _rel_s = t - active["start"]
+            if 0 <= _rel_s <= active["dur"]:
+                _envs = ENVS[active["i"]]
+                _amp_s = float(_envs[min(int(_rel_s * FPS), len(_envs) - 1)])
+        _blink_s = 0.0 if shot == 5 else _kirpma_zarfi(t)
+        if _amp_s > 0.03 or _blink_s > 0.05:
+            cv = _yuz_animasyonu(cv, shot, t, _xform_s, _amp_s, _blink_s, freeze=(shot == 5))
         if shot != 0:
             draw_title(cv, t)
         if shot == 5:
