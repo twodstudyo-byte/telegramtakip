@@ -63,6 +63,10 @@ def env_cfg():
         "admin": str(env.get("TELEGRAM_ADMIN_ID", "")).strip(),
         "cerebras": env.get("CEREBRAS_API_KEY", "").strip(),
         "cerebras_model": env.get("CEREBRAS_MODEL") or "llama-3.3-70b",
+        "sambanova": env.get("SAMBANOVA_API_KEY", "").strip(),
+        "sambanova_model": env.get("SAMBANOVA_MODEL") or "Meta-Llama-3.3-70B-Instruct",
+        "mistral": env.get("MISTRAL_API_KEY", "").strip(),
+        "mistral_model": env.get("MISTRAL_MODEL") or "mistral-large-latest",
         "groq": env.get("GROQ_API_KEY", "").strip(),
         "groq_model": env.get("GROQ_MODEL") or "llama-3.3-70b-versatile",
         "gemini": env.get("GEMINI_API_KEY", "").strip(),
@@ -391,13 +395,10 @@ def _cerebras_models(key):
     return out
 
 
-def llm_turn_cerebras(cfg, user_text):
-    """Cerebras (OpenAI uyumlu) function calling; zincirin 1. sirasi."""
-    key = (cfg.get("cerebras") or "").strip()
+def _openai_compat_turn(cfg, user_text, key, primary, candidates, url, label):
+    """OpenAI uyumlu saglayicilar (Cerebras/SambaNova/Mistral) icin ortak function-calling dongusu."""
     if not key:
-        raise RuntimeError("CEREBRAS_API_KEY yok")
-    primary = cfg.get("cerebras_model") or "llama-3.3-70b"
-    candidates = list(dict.fromkeys([primary] + _cerebras_models(key)))[:4]
+        raise RuntimeError(f"{label} anahtari yok")
     messages = [{"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": user_text}]
     last_err = None
@@ -408,7 +409,7 @@ def llm_turn_cerebras(cfg, user_text):
                 _send_msgs = ([msgs[0]] + msgs[1:][-4:]) if len(msgs) > 5 else msgs
                 body = {"model": model, "messages": _send_msgs, "tools": TOOL_SCHEMAS,
                         "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
-                r = requests.post(CEREBRAS_URL, data=json.dumps(body).encode("utf-8"),
+                r = requests.post(url, data=json.dumps(body).encode("utf-8"),
                                   headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
                                            "User-Agent": UA}, timeout=180)
                 r.raise_for_status()
@@ -435,7 +436,115 @@ def llm_turn_cerebras(cfg, user_text):
         except Exception as e:
             last_err = e
             continue
-    raise RuntimeError(f"Cerebras basarisiz: {last_err}")
+    raise RuntimeError(f"{label} basarisiz: {last_err}")
+
+
+def llm_turn_cerebras(cfg, user_text):
+    """Cerebras (OpenAI uyumlu) function calling."""
+    key = (cfg.get("cerebras") or "").strip()
+    primary = cfg.get("cerebras_model") or "llama-3.3-70b"
+    candidates = list(dict.fromkeys([primary] + _cerebras_models(key)))[:4] if key else [primary]
+    return _openai_compat_turn(cfg, user_text, key, primary, candidates, CEREBRAS_URL, "Cerebras")
+
+
+_SAMBA_CACHE = {}
+SAMBANOVA_URL = "https://api.sambanova.ai/v1/chat/completions"
+
+
+def _sambanova_models(key):
+    """SambaNova /v1/models listesinden aktif chat modellerini kesfeder."""
+    if key in _SAMBA_CACHE:
+        return _SAMBA_CACHE[key]
+    out = []
+    try:
+        r = requests.get("https://api.sambanova.ai/v1/models",
+                         headers={"Authorization": f"Bearer {key}", "User-Agent": UA}, timeout=60)
+        r.raise_for_status()
+        for m in r.json().get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and not any(x in low for x in ("whisper", "tts", "image", "audio", "guard", "orpheus", "embedding")):
+                out.append(mid)
+    except Exception as e:
+        print("SambaNova model kesfi basarisiz:", e, flush=True)
+
+    def _rank(nm):
+        low = nm.lower()
+        if low == "meta-llama-3.3-70b-instruct":
+            return (0, low)
+        if "llama-3.3" in low and "70b" in low:
+            return (1, low)
+        if "llama" in low and "70b" in low:
+            return (2, low)
+        if "llama" in low:
+            return (3, low)
+        if "deepseek" in low:
+            return (4, low)
+        if "qwen" in low:
+            return (5, low)
+        return (6, low)
+
+    out.sort(key=_rank)
+    _SAMBA_CACHE[key] = out
+    return out
+
+
+def llm_turn_sambanova(cfg, user_text):
+    """SambaNova (OpenAI uyumlu) function calling."""
+    key = (cfg.get("sambanova") or "").strip()
+    primary = cfg.get("sambanova_model") or "Meta-Llama-3.3-70B-Instruct"
+    candidates = list(dict.fromkeys([primary] + _sambanova_models(key)))[:4] if key else [primary]
+    return _openai_compat_turn(cfg, user_text, key, primary, candidates, SAMBANOVA_URL, "SambaNova")
+
+
+_MISTRAL_CACHE = {}
+MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
+
+
+def _mistral_models(key):
+    """Mistral /v1/models listesinden aktif chat modellerini kesfeder."""
+    if key in _MISTRAL_CACHE:
+        return _MISTRAL_CACHE[key]
+    out = []
+    try:
+        r = requests.get("https://api.mistral.ai/v1/models",
+                         headers={"Authorization": f"Bearer {key}", "User-Agent": UA}, timeout=60)
+        r.raise_for_status()
+        for m in r.json().get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and any(low.startswith(p) for p in ("mistral-", "ministral-", "codestral", "magistral", "devstral")):
+                out.append(mid)
+    except Exception as e:
+        print("Mistral model kesfi basarisiz:", e, flush=True)
+
+    def _rank(nm):
+        low = nm.lower()
+        if low == "mistral-large-latest":
+            return (0, low)
+        if "mistral-large" in low:
+            return (1, low)
+        if "mistral-medium" in low:
+            return (2, low)
+        if "mistral-small" in low:
+            return (3, low)
+        if "codestral" in low:
+            return (4, low)
+        if "ministral" in low:
+            return (5, low)
+        return (6, low)
+
+    out.sort(key=_rank)
+    _MISTRAL_CACHE[key] = out
+    return out
+
+
+def llm_turn_mistral(cfg, user_text):
+    """Mistral (OpenAI uyumlu) function calling."""
+    key = (cfg.get("mistral") or "").strip()
+    primary = cfg.get("mistral_model") or "mistral-large-latest"
+    candidates = list(dict.fromkeys([primary] + _mistral_models(key)))[:4] if key else [primary]
+    return _openai_compat_turn(cfg, user_text, key, primary, candidates, MISTRAL_URL, "Mistral")
 
 
 def llm_turn_groq(cfg, user_text):
@@ -639,35 +748,79 @@ def llm_turn_gemini(cfg, user_text):
     raise last_err or RuntimeError("Gemini tum modeller basarisiz")
 
 
+_RETRYABLE_CODES = (429, 500, 502, 503)
+
+
+def _err_code(e):
+    """Hatadan HTTP durum kodunu cikarir (requests response / SDK code / metin)."""
+    resp = getattr(e, "response", None)
+    for cand in (getattr(resp, "status_code", None), getattr(e, "status_code", None), getattr(e, "code", None)):
+        try:
+            if cand:
+                return int(cand)
+        except Exception:
+            continue
+    m = re.search(r"\b(429|500|502|503|401|403|404)\b", str(e))
+    return int(m.group(1)) if m else None
+
+
+def _is_retryable(e):
+    if _err_code(e) in _RETRYABLE_CODES:
+        return True
+    s = str(e).lower()
+    return "too many requests" in s or "rate limit" in s or "rate_limit" in s
+
+
+def _provider_call(name, fn, cfg, user_text, errs):
+    """Bir saglayiciyi cagirir; 429/5xx'te 1,5 sn bekleyip 1 kez tekrar dener.
+
+    Basarida metin, basarisizlikta None doner (hata ozeti errs listesine yazilir).
+    """
+    try:
+        return fn(cfg, user_text)
+    except Exception as e:
+        if _is_retryable(e):
+            print(f"{name} gecici hata ({_err_code(e)}); 1,5 sn sonra 1 kez tekrar deneniyor...", flush=True)
+            time.sleep(1.5)
+            try:
+                return fn(cfg, user_text)
+            except Exception as e2:
+                errs.append(f"{name}: {_err_code(e2) or '?'} ({str(e2)[:140]})")
+                print(f"{name} tekrar da basarisiz ({e2}); sonraki saglayiciya geciliyor...", flush=True)
+                return None
+        errs.append(f"{name}: {_err_code(e) or '?'} ({str(e)[:140]})")
+        print(f"{name} basarisiz ({e}); sonraki saglayiciya geciliyor...", flush=True)
+        return None
+
+
 def llm_turn(cfg, user_text):
-    """Sessiz coklu-model zinciri: Cerebras -> Gemini (resmi google-genai SDK) -> Groq -> OpenRouter (free)."""
+    """Sessiz coklu-model zinciri: Gemini -> Cerebras -> Groq -> SambaNova -> Mistral -> OpenRouter (free).
+
+    Her saglayici 429/500/502/503'te 1,5 sn bekleyip 1 kez tekrar denenir; yine duserse
+    sonraki saglayiciya gecilir. Hepsi duserse admin'e hata ozeti uyarisi gonderilir.
+    """
     errs = []
-    if cfg.get("cerebras"):
-        try:
-            return llm_turn_cerebras(cfg, user_text)
-        except Exception as e:
-            errs.append(f"Cerebras: {e}")
-            print(f"Cerebras basarisiz ({e}); Gemini'ye geciliyor...", flush=True)
-    if cfg.get("gemini"):
-        try:
-            return llm_turn_gemini(cfg, user_text)
-        except Exception as e:
-            errs.append(f"Gemini: {e}")
-            print(f"Gemini basarisiz ({e}); Groq'a geciliyor...", flush=True)
-    if cfg.get("groq"):
-        try:
-            return llm_turn_groq(cfg, user_text)
-        except Exception as e:
-            errs.append(f"Groq: {e}")
-            print(f"Groq basarisiz ({e}); OpenRouter'a geciliyor...", flush=True)
-    if cfg.get("openrouter"):
-        try:
-            return llm_turn_openrouter(cfg, user_text)
-        except Exception as e:
-            errs.append(f"OpenRouter: {e}")
-            print(f"OpenRouter basarisiz ({e})", flush=True)
-    _detay = " | ".join(e[:220] for e in errs) if errs else "Cerebras: bilinmeyen | Gemini: bilinmeyen | Groq: bilinmeyen | OpenRouter: bilinmeyen"
+    _order = [("Gemini", cfg.get("gemini"), llm_turn_gemini),
+              ("Cerebras", cfg.get("cerebras"), llm_turn_cerebras),
+              ("Groq", cfg.get("groq"), llm_turn_groq),
+              ("SambaNova", cfg.get("sambanova"), llm_turn_sambanova),
+              ("Mistral", cfg.get("mistral"), llm_turn_mistral),
+              ("OpenRouter", cfg.get("openrouter"), llm_turn_openrouter)]
+    for _name, _key, _fn in _order:
+        if not _key:
+            continue
+        out = _provider_call(_name, _fn, cfg, user_text, errs)
+        if out is not None:
+            return out
+    _detay = " | ".join(e[:220] for e in errs) if errs else "hicbir saglayici anahtari tanimli degil"
     print(f"Tum saglayicilar basarisiz: {_detay}", flush=True)
+    try:
+        if cfg.get("token") and cfg.get("admin"):
+            send_message(cfg, cfg["admin"],
+                         "[AI UYARI] Tum AI saglayicilari basarisiz oldu:\n"
+                         + "\n".join(f"- {e}" for e in errs))
+    except Exception:
+        pass
     return ("Tum saglayicilar hata verdi:\n" + _detay +
             "\nBir dakika sonra tekrar yazar misin?")
 

@@ -315,6 +315,82 @@ def _cerebras_modelleri(key):
     return out
 
 
+def _sambanova_modelleri(key):
+    """SambaNova /v1/models listesinden aktif chat modellerini kesfeder."""
+    out = []
+    try:
+        import urllib.request as _urs
+        req = _urs.Request("https://api.sambanova.ai/v1/models",
+                           headers={"Authorization": f"Bearer {key}",
+                                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"})
+        with _urs.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read())
+        for m in data.get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and not any(x in low for x in ("whisper", "tts", "image", "audio", "guard", "orpheus", "embedding")):
+                out.append(mid)
+    except Exception as e:
+        print(f"SambaNova model kesfi basarisiz ({e}); birincil model kullaniliyor.")
+
+    def _rk(nm):
+        low = nm.lower()
+        if low == "meta-llama-3.3-70b-instruct":
+            return (0, low)
+        if "llama-3.3" in low and "70b" in low:
+            return (1, low)
+        if "llama" in low and "70b" in low:
+            return (2, low)
+        if "llama" in low:
+            return (3, low)
+        if "deepseek" in low:
+            return (4, low)
+        if "qwen" in low:
+            return (5, low)
+        return (6, low)
+
+    out.sort(key=_rk)
+    return out
+
+
+def _mistral_modelleri(key):
+    """Mistral /v1/models listesinden aktif chat modellerini kesfeder."""
+    out = []
+    try:
+        import urllib.request as _urm
+        req = _urm.Request("https://api.mistral.ai/v1/models",
+                           headers={"Authorization": f"Bearer {key}",
+                                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36"})
+        with _urm.urlopen(req, timeout=60) as r:
+            data = json.loads(r.read())
+        for m in data.get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and any(low.startswith(p) for p in ("mistral-", "ministral-", "codestral", "magistral", "devstral")):
+                out.append(mid)
+    except Exception as e:
+        print(f"Mistral model kesfi basarisiz ({e}); birincil model kullaniliyor.")
+
+    def _rk(nm):
+        low = nm.lower()
+        if low == "mistral-large-latest":
+            return (0, low)
+        if "mistral-large" in low:
+            return (1, low)
+        if "mistral-medium" in low:
+            return (2, low)
+        if "mistral-small" in low:
+            return (3, low)
+        if "codestral" in low:
+            return (4, low)
+        if "ministral" in low:
+            return (5, low)
+        return (6, low)
+
+    out.sort(key=_rk)
+    return out
+
+
 def groq_senaryo_uret(bolum_no, guest_name=None, yeni=False, onceki=None):
     """Yeni modda dogrulama gecemezse sikilastirilmis talimatla toplam 3 kez dener."""
     if not yeni:
@@ -333,7 +409,7 @@ def groq_senaryo_uret(bolum_no, guest_name=None, yeni=False, onceki=None):
 
 
 def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, ek_talimat=""):
-    """Birincil senaryo yazici zinciri: Cerebras -> Groq -> Gemini -> OpenRouter.
+    """Birincil senaryo yazici zinciri: Cerebras -> Groq -> SambaNova -> Mistral -> Gemini -> OpenRouter.
 
     yeni=False (Bolum 1): kilitli viral metinleri BIREBIR korur; yalnizca tts duygu
     etiketlerini/vurguyu iyilestirir.
@@ -356,6 +432,16 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
     if key:
         _providers.append(("https://api.groq.com/openai/v1/chat/completions", key,
                            list(dict.fromkeys([_primary] + _groq_modelleri(key)))[:3]))
+    _snkey = env.get("SAMBANOVA_API_KEY")
+    if _snkey:
+        _snprimary = env.get("SAMBANOVA_MODEL") or "Meta-Llama-3.3-70B-Instruct"
+        _providers.append(("https://api.sambanova.ai/v1/chat/completions", _snkey,
+                           list(dict.fromkeys([_snprimary] + _sambanova_modelleri(_snkey)))[:3]))
+    _mkey = env.get("MISTRAL_API_KEY")
+    if _mkey:
+        _mprimary = env.get("MISTRAL_MODEL") or "mistral-large-latest"
+        _providers.append(("https://api.mistral.ai/v1/chat/completions", _mkey,
+                           list(dict.fromkeys([_mprimary] + _mistral_modelleri(_mkey)))[:3]))
     if not _providers:
         print("Cerebras/Groq: anahtar yok (.env), builtin senaryoya dusuluyor.")
         return None
@@ -528,7 +614,7 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
             except Exception as _oe:
                 last_err = _oe
         if not lines:
-            print(f"Cerebras+Groq+Gemini+OpenRouter basarisiz ({last_err}); builtin senaryoya dusuluyor.")
+            print(f"Cerebras+Groq+SambaNova+Mistral+Gemini+OpenRouter basarisiz ({last_err}); builtin senaryoya dusuluyor.")
             return None
     def _norm(s):
         return " ".join(str(s).replace("@", " @").split()).replace(" @ ", "@").strip().lower()
@@ -803,6 +889,16 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
                 _saglayicilar += [("https://api.groq.com/openai/v1/chat/completions", key, _m)
                                   for _m in list(dict.fromkeys([(env.get("GROQ_MODEL") or "llama-3.3-70b-versatile")]
                                                                + _groq_modelleri(key)))[:3]]
+            _snkey = env.get("SAMBANOVA_API_KEY")
+            if _snkey:
+                _saglayicilar += [("https://api.sambanova.ai/v1/chat/completions", _snkey, _m)
+                                  for _m in list(dict.fromkeys([(env.get("SAMBANOVA_MODEL") or "Meta-Llama-3.3-70B-Instruct")]
+                                                               + _sambanova_modelleri(_snkey)))[:3]]
+            _mkey = env.get("MISTRAL_API_KEY")
+            if _mkey:
+                _saglayicilar += [("https://api.mistral.ai/v1/chat/completions", _mkey, _m)
+                                  for _m in list(dict.fromkeys([(env.get("MISTRAL_MODEL") or "mistral-large-latest")]
+                                                               + _mistral_modelleri(_mkey)))[:3]]
             if _saglayicilar:
                 prompt = (
                     "Dikey gerilim Reels dizisi icin yeni dizi karakter/sahne profili uret. Dizi: "
