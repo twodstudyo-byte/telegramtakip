@@ -1302,6 +1302,76 @@ _ONAY_ANAHTARLARI = ("onay", "onayliyorum", "yayinla", "evet", "tamam")
 _ESKI_ONAY_KELIMELERI = ("paylas", "oldu", "gpu", "ok", "approve")
 
 
+def _belgesel_komutu(text):
+    """'Belgesel üret' / 'Türkiye trend belgeseli hazırla' gibi manuel tetikleme."""
+    t = _tr_norm(text)
+    return "belgesel" in t and any(k in t for k in ("uret", "hazirla", "yap", "baslat"))
+
+
+def _belgesel_modulu():
+    import importlib.util as _ilu
+    _p = os.path.join(BASE, "belgesel_uretici.py")
+    _spec = _ilu.spec_from_file_location("belgesel_uretici", _p)
+    _m = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_m)
+    return _m
+
+
+def _belgesel_tetikle(cfg, chat_id):
+    """Belgesel uretir, Telegram'a onizleme gonderir ve onay kaydini isler."""
+    try:
+        _mod = _belgesel_modulu()
+        sonuc = _mod.belgesel_uret(yukle=False)
+        if not sonuc or not sonuc.get("mp4"):
+            raise RuntimeError("Belgesel uretimi sonucsuz kaldi")
+        _st = load_pending()
+        _st["belgesel_pending"] = {
+            "mp4": os.path.abspath(sonuc["mp4"]), "kapak": os.path.abspath(sonuc.get("kapak") or ""),
+            "baslik": sonuc.get("baslik") or "", "aciklama": sonuc.get("aciklama") or "",
+            "konu": sonuc.get("konu") or "", "sure_sn": sonuc.get("sure_sn"),
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "expires_at": (datetime.now() + timedelta(hours=2)).isoformat(timespec="seconds")}
+        save_pending(_st)
+        send_video(cfg, chat_id, sonuc["mp4"],
+                   f"Belgesel hazır: {sonuc.get('baslik')}\nOnaylıyor musun? (Onaylarsan YouTube'a uzun video olarak yuklenir)")
+        if sonuc.get("kapak") and os.path.exists(sonuc["kapak"]):
+            send_photo(cfg, chat_id, sonuc["kapak"], "Kapak onizlemesi")
+        print(f"Belgesel onizlemesi gonderildi: {sonuc.get('baslik')}", flush=True)
+    except Exception as e:
+        print(f"Belgesel tetikleme hatasi: {e}", flush=True)
+        try:
+            send_message(cfg, chat_id, f"Belgesel üretilemedi: {e}")
+        except Exception:
+            pass
+
+
+def _belgesel_onayla(cfg, chat_id, doc):
+    """Onayli belgeseli YouTube uzun video olarak yukler (thumbnail + chapters)."""
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(BASE, "youtube_yukleyici.py")
+        _spec = _ilu.spec_from_file_location("yt_uzun", _p)
+        _yt = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_yt)
+        sonuc = _yt.yukle_uzun(doc.get("mp4"), doc.get("baslik") or "Belgesel",
+                               doc.get("aciklama") or "", thumbnail_path=doc.get("kapak") or None)
+    except Exception as e:
+        sonuc = {"durum": "hata", "hata": str(e)}
+    if (sonuc or {}).get("durum") == "yuklendi":
+        _st = load_pending()
+        _st.pop("belgesel_pending", None)
+        _st["son_yayin"] = {"durum": "yayinlandi", "tur": "belgesel",
+                            "baslik": doc.get("baslik"), "url": sonuc.get("url"),
+                            "video_id": sonuc.get("video_id"),
+                            "yayin_at": datetime.now().isoformat(timespec="seconds")}
+        save_pending(_st)
+        send_message(cfg, chat_id, f"Belgesel yayınlandı.\n{sonuc.get('url') or sonuc.get('video_id')}")
+    else:
+        send_message(cfg, chat_id,
+                     f"Belgesel yayınlanamadı ({(sonuc or {}).get('durum')}: "
+                     f"{(sonuc or {}).get('neden') or (sonuc or {}).get('hata') or 'bilinmiyor'})")
+
+
 def _hizli_komut(text):
     """Net onay/red komutuysa ('onay'|'iptal'|'degistir') don; LLM'e hic gonderilmez.
 
@@ -1379,6 +1449,11 @@ def main():
                 if _komut == "onay":
                     send_message(cfg, chat_id,
                                  "Onay alındı, video GitHub'dan çekiliyor ve Instagram + YouTube'a yükleniyor...")
+                    # Belgesel onayi: normal bekleyen yoksa uzun-format belgeseli yukle.
+                    _doc = load_pending().get("belgesel_pending")
+                    if _doc and not pend:
+                        _belgesel_onayla(cfg, chat_id, _doc)
+                        continue
                     _gh_hata = None
                     _pend_yerel = _pend_yollarini_coz(pend) if pend else None
                     if not _pend_yerel or not os.path.exists(str(_pend_yerel.get("mp4") or "")):
@@ -1430,6 +1505,12 @@ def main():
                 if _komut == "degistir":
                     send_message(cfg, chat_id,
                                  "Tabii, neyi değiştireyim? Düzeltme notunu yaz, bekleyen video dursun, hemen düzenleyeyim.")
+                    continue
+                if _belgesel_komutu(text):
+                    send_message(cfg, chat_id,
+                                 "Belgesel üretimi başlatıldı; trend konusu secilip 16:9 uzun format uretilecek. Bitince onizlemeyi buraya gonderecegim.")
+                    threading.Thread(target=_belgesel_tetikle, args=(cfg, chat_id),
+                                     daemon=True, name="belgesel-tetik").start()
                     continue
                 answer = llm_turn(cfg, text)
                 send_message(cfg, chat_id, answer)

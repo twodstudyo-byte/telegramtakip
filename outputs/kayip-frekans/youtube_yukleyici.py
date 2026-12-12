@@ -189,6 +189,76 @@ def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public", 
         return {"durum": "hata", "hata": f"{type(e).__name__}: {str(e)[:300]}"}
 
 
+def yukle_uzun(video_path, baslik, aciklama="", etiketler=None, thumbnail_path=None, bolum_no=None):
+    """Uzun format (belgesel) videosunu Shorts etiketi olmadan yukler.
+
+    Aciklamaya zaman damgali chapters blogu aynen yazilir; thumbnail verilirse
+    yukleme sonrasi thumbnails.set ile kapak atanir. Merkezi cift-yayin kilidi
+    yukle() ile ayni kurallarla en basta calisir (data/yayin_gecmisi.json).
+    Donus: {"durum": "yuklendi"|"atlandi"|"hata"|"kilitli", ...} (raise etmez).
+    """
+    _kilit = _kilit_kontrol(video_path, baslik, aciklama, bolum_no)
+    if _kilit:
+        print(f"Zaten yayinlandi - kilitli: {_kilit['neden']}", flush=True)
+        return _kilit
+    env = _env_oku()
+    cid = (env.get("YOUTUBE_CLIENT_ID") or "").strip()
+    csec = (env.get("YOUTUBE_CLIENT_SECRET") or "").strip()
+    rtok = (env.get("YOUTUBE_REFRESH_TOKEN") or "").strip()
+    if not (cid and csec and rtok):
+        return {"durum": "atlandi", "neden": "YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN eksik"}
+    if not video_path or not os.path.exists(str(video_path)):
+        return {"durum": "hata", "hata": f"video bulunamadi: {video_path}"}
+    try:
+        from google.auth.transport.requests import Request as _Request
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaFileUpload
+        creds = Credentials(token=None, refresh_token=rtok, client_id=cid,
+                            client_secret=csec, token_uri="https://oauth2.googleapis.com/token")
+        creds.refresh(_Request())
+        youtube = build("youtube", "v3", credentials=creds)
+        tags = [t for t in list(etiketler or ["belgesel", "turkiye", "bilim", "tarih", "kesif"])
+                if str(t).lower() != "shorts"]
+        desc = (aciklama or "").replace("#Shorts", "").strip()
+        body = {
+            "snippet": {
+                "title": str(baslik or "Belgesel")[:100],
+                "description": desc[:5000],
+                "tags": tags,
+                "categoryId": "27",  # Egitim / belgesel
+            },
+            "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False,
+                       "madeForKids": False},
+        }
+        media = MediaFileUpload(str(video_path), mimetype="video/mp4", resumable=True,
+                                chunksize=8 * 1024 * 1024)
+        req = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+        resp, done = None, False
+        while not done:
+            status, resp = req.next_chunk()
+            if status:
+                print(f"youtube_yukleyici_uzun: yukleme %{int(status.progress() * 100)}", flush=True)
+            done = resp is not None
+        vid = (resp or {}).get("id", "")
+        sonuc = {"durum": "yuklendi", "video_id": vid,
+                 "url": f"https://www.youtube.com/watch?v={vid}" if vid else ""}
+        if thumbnail_path and os.path.exists(str(thumbnail_path)) and vid:
+            try:
+                youtube.thumbnails().set(
+                    videoId=vid,
+                    media_body=MediaFileUpload(str(thumbnail_path), mimetype="image/jpeg")).execute()
+                sonuc["thumbnail"] = True
+            except Exception as e:
+                sonuc["thumbnail"] = False
+                sonuc["thumbnail_hata"] = str(e)[:220]
+        _gecmise_yaz(baslik, _bolum_no_bul(video_path, baslik, aciklama, bolum_no), vid)
+        print(f"youtube_yukleyici_uzun OK: {vid}")
+        return sonuc
+    except Exception as e:
+        return {"durum": "hata", "hata": f"{type(e).__name__}: {str(e)[:300]}"}
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) < 3:

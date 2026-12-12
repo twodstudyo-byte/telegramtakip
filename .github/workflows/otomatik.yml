@@ -4,6 +4,7 @@ on:
   schedule:
     # Yorum hatti: her 30 dakikada bir (Instagram yorumlari -> oy + yapimci yaniti)
     - cron: "*/30 * * * *"
+  workflow_dispatch:  # manuel "Run workflow" butonu
   # Gunluk bolum uretimi ayri workflow'da: gunluk-bolum.yml (her aksam 20:00 TR + manuel)
 
 permissions:
@@ -33,7 +34,7 @@ env:
 
 jobs:
   yorum-hatti:
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
