@@ -68,7 +68,9 @@ def main():
             "redirect_uris": ["http://localhost"],
         }
     }
-    flow = InstalledAppFlow.from_client_secrets_info(info, SCOPES)
+    _make = (getattr(InstalledAppFlow, "from_client_secrets_info", None)
+             or getattr(InstalledAppFlow, "from_client_config"))
+    flow = _make(info, SCOPES)
     print("Tarayicida Google onay penceresi aciliyor... onayi verin.")
     creds = flow.run_local_server(port=0)
     rtok = creds.refresh_token or ""
