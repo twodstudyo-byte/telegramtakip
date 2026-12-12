@@ -136,12 +136,54 @@ def _portre_katmani(speaker):
         return _PORTRE_CACHE[speaker]
     _PORTRE_CACHE[speaker] = None
     try:
-        p = os.path.join(EP, "assets", "portraits", f"{speaker}_alpha.png")
-        if os.path.exists(p):
-            _PORTRE_CACHE[speaker] = Image.open(p).convert("RGBA")
+        for _cand in (os.path.join(EP, "assets", "portraits", f"{speaker}_alpha.png"),
+                      os.path.join(EP, "assets", "chars", f"{speaker}_alpha.png"),
+                      os.path.join(EP, "assets", "chars", f"{speaker}.png")):
+            if os.path.exists(_cand):
+                _im = Image.open(_cand).convert("RGBA")
+                if _im.split()[3].getextrema()[0] < 250:  # gercekten alpha iceriyorsa kullan
+                    _PORTRE_CACHE[speaker] = _im
+                    break
     except Exception:
         pass
     return _PORTRE_CACHE[speaker]
+
+def _portre_kaplama(portre, layer, piv, t=0.0, shot=0, freeze=False, konusmuyor=True, push=0.0):
+    """AI portresini kukla katmaninin ayni boyut/pivotuna animasyonlu yerlestirir.
+
+    Nefes: yavas dusey salinim (freeze'de yok) | Konusma: aktif seste hafif yanal salinim +
+    nabiz buyutme | Kamera: push ile orantili buyutme | Isik: sahne paleti tek-isik tint'i.
+    """
+    import math as _m
+    Wc, Hc = layer.size
+    im = portre.copy()
+    cw = im.width
+    ch = int(cw * 1.25)
+    if im.height > ch:
+        cy = int(im.height * 0.34)
+        top = max(0, min(cy - ch // 2, im.height - ch))
+        im = im.crop((0, top, cw, top + ch))
+    _a = im.split()[3]
+    try:
+        _isik = _hex_rgb((_durum().get("sahne_paleti") or {}).get("tek_isik_kaynagi_rengi"), (255, 217, 160))
+    except Exception:
+        _isik = (255, 217, 160)
+    _rgb = Image.blend(im.convert("RGB"), Image.new("RGB", im.size, _isik), 0.10)
+    im = _rgb.convert("RGBA")
+    im.putalpha(_a)
+    _pulse = 0.0 if (freeze or konusmuyor) else 0.012 * _m.sin(t * 10.5)
+    _buyut = (1.0 + 0.06 * float(push)) * (1.0 + _pulse)
+    hedef_h = max(50, int(Hc * 0.55 * _buyut))
+    _oran = hedef_h / max(1, im.height)
+    im = im.resize((max(1, int(im.width * _oran)), hedef_h), Image.LANCZOS)
+    canvas = Image.new("RGBA", (Wc, Hc), (0, 0, 0, 0))
+    _bob = 0.0 if freeze else _m.sin(2 * _m.pi * t / 3.4) * 5
+    _sway = 0.0 if (freeze or konusmuyor) else _m.sin(t * 8.3) * 2.5
+    _cx = int(piv[0] + _sway)
+    _cy = int(piv[1] - Hc * 0.22 + _bob)
+    canvas.alpha_composite(im, (_cx - im.width // 2, _cy - im.height // 2))
+    return canvas
+
 
 _GRADE_LAYER = None
 _GRADE_CACHED = False
@@ -998,6 +1040,9 @@ def draw_frame(t):
                                armL=pose["armL"], armR=pose["armR"] + extra_r, elbowL=pose["elbowL"],
                                elbowR=pose["elbowR"] + extra_e, prop=pose["prop"],
                                hand_over_mouth=pose["hom"], eyes_open=eo, profile=(_RIG_KEY or "varsayilan"), pal_override=_RIG_PAL)
+        _port = _portre_katmani("mert")
+        if _port is not None:
+            layer = _portre_kaplama(_port, layer, piv, t=t, shot=shot, freeze=freeze, konusmuyor=(mouth == "closed"), push=u_time)
         nx, ny = pose["neck"]
         cv.alpha_composite(layer, (int(nx - piv[0] + buzz_shake), int(ny - piv[1] + bob)))
     # aksesuarlar (Gelecekten Fotograff kurgusu)

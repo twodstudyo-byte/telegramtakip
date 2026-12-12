@@ -1016,24 +1016,38 @@ def cast_sagla(state=None):
 
 
 def _portreyi_seffaflastir(raw_path, out_path):
-    """Duvar/duz arka plan rengini kose orneginden uzaklikla alpha maskeye cevirir."""
+    """Chroma-key arka planini temiz alpha maskeye cevirir (hedef yesil + despill + asindirma/feather).
+
+    Kose ornegi baskin yesilse hedef saf #00FF00 alinir (koyu sac/kiyafet fonla karismaz);
+    degilse kose ortalamasi kullanilir (eski uretimlerle uyum).
+    """
     import numpy as _np
     from PIL import Image, ImageFilter
     im = Image.open(raw_path).convert("RGB")
     arr = _np.asarray(im).astype(_np.float32)
     corners = _np.array([arr[0, 0], arr[0, -1], arr[-1, 0], arr[-1, -1]], dtype=_np.float32)
-    bg = corners.mean(axis=0)
-    dist = _np.sqrt(((arr - bg) ** 2).sum(axis=2))
-    alpha = _np.clip((dist - 35.0) / 70.0, 0, 1)
+    bgc = corners.mean(axis=0)
+    # Hedef: gerceklesmis fonun kose rengi (flux koyu yesil degrade uretse bile yakalanir);
+    # saf #00FF00 hedefi koyu yesil fonu kaciriyordu.
+    hedef = bgc
+    dist = _np.sqrt(((arr - hedef) ** 2).sum(axis=2))
+    alpha = _np.clip((dist - 20.0) / 50.0, 0, 1)
+    # Despill: yari saydam kenar piksellerinde yesil tasma kirpilir (yalniz yesil fonlarda)
+    if bgc[1] > bgc[0] + 20 and bgc[1] > bgc[2] + 20:
+        r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+        arr[:, :, 1] = _np.where(alpha < 0.98, _np.minimum(g, _np.maximum(r, b) + 25.0), g)
     rgba = _np.dstack([arr, alpha * 255]).astype(_np.uint8)
     out = Image.fromarray(rgba, "RGBA")
-    out.putalpha(out.split()[3].filter(ImageFilter.GaussianBlur(1.5)))
+    a = out.split()[3]
+    a = a.filter(ImageFilter.MinFilter(3))            # 1px asindirma: ince yesil hale temizligi
+    a = a.filter(ImageFilter.GaussianBlur(1.2))       # yumusak kenar (anti-alias feather)
+    out.putalpha(a)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     out.save(out_path)
     return out_path
 
 
-def karakter_portreleri_sagla(cast, atla=False):
+def karakter_portreleri_sagla(cast, atla=False, force=False):
     """Cast karakterleri icin Pollinations havuzundan portre uretir, alpha PNG kaydeder.
 
     Var olan portreler atlanir; uretilemezse rig kukla ile devam edilir (hata firlatmaz).
@@ -1061,7 +1075,7 @@ def karakter_portreleri_sagla(cast, atla=False):
         if not ch.get("portrait"):
             continue
         alpha_path = os.path.join(BASE, ch["portrait"])
-        if os.path.exists(alpha_path):
+        if os.path.exists(alpha_path) and not force:
             continue
         if ch["id"] == "mert":
             a = prof.get("ana_karakter") or {}
@@ -1074,7 +1088,9 @@ def karakter_portreleri_sagla(cast, atla=False):
             desc = "mysterious character"
         prompt = ("2D graphic novel thriller character portrait, dark moody lighting, clean background, "
                   f"head-and-shoulders portrait of {ch.get('name')}, {desc}, facing camera, "
-                  "plain solid very dark background, highly detailed, no text")
+                  "isolated on solid bright green #00FF00 chroma key background, flat uniform green backdrop, "
+                  "even flat lighting on background, no gradient, no vignette, no shadow on background, "
+                  "upper body portrait, centered, highly detailed, no text")
         raw_path = os.path.join(BASE, "assets", "portraits", f"{ch['id']}.png")
         try:
             data, src = _gb.gen_pollinations(prompt)
