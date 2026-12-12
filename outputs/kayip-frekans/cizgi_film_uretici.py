@@ -126,11 +126,26 @@ def _sarki_yedekleri(konu, karakterler):
     ]
 
 
+def _masalsi_basliklar(konu, karakterler):
+    """Bolum basliklari: tamamen masalsi (belgesel sablonlari yok)."""
+    a = (karakterler[0].get("ad") if karakterler else "Pofuduk")
+    b = (karakterler[1].get("ad") if len(karakterler) > 1 else "Minnoş")
+    kav = bu._anahtar_kavramlar(konu, 3)
+    k1 = kav[0] if kav else str(konu).split()[0]
+    return [
+        f"{a} ile {b}: Masal Başlıyor",
+        f"{k1} Yolculuğu ve Yeni Dostlar",
+        "Gökkuşağı Köprüsü",
+        "Yıldızların Şarkısı",
+        "Mutlu Son: Yarın Yeni Macera",
+    ]
+
+
 def masal_yedek(konu, karakterler):
     a = (karakterler[0].get("ad") if karakterler else "Pofuduk")
     b = (karakterler[1].get("ad") if len(karakterler) > 1 else "Minnoş")
     baslik = konu
-    bolum_basliklari = bu._dinamik_bolum_basliklari(konu)
+    bolum_basliklari = _masalsi_basliklar(konu, karakterler)
     govde = [
         f"Bir varmış bir yokmuş; {a} ve {b} adında iki sevimli dost, rengarenk çiçeklerin arasında yaşarmış. O sabah {konu} günüymüş ve kalbeleri merakla çarpıyormuş. Önce gökyüzüne bakmışlar, sonra birbirlerine gülümsemişler.",
         f"Yola koyulmuşlar el ele. {a} meraklı gözlerle etrafı izliyor, {b} şarkı mırıldanıyormuş. Yol boyunca renkler, sayılar ve yeni arkadaşlarla karşılaşmışlar. Her adımda gülümsemeleri biraz daha büyümüş.",
@@ -138,19 +153,37 @@ def masal_yedek(konu, karakterler):
         f"Sonra gökyüzünde parlak bir iz belirlemiş. {a} ve {b} şaşkınlıkla birbirine bakmış. Heyecanla o izin peşine düşmüşler. Kalpleri sevinçle çarparken adımları dans eder gibi hafiflemiş.",
         f"Ve masal mutlu sonla bitmiş. {a} ve {b}, yaşadıkları güzellikleri evlerine taşımış. O günden sonra her sabah birbirlerine gülümseyerek 'bugün ne keşfedeceğiz?' diye sormuşlar. Sen de yarın yeni bir macerada bize katıl!",
     ]
-    ekler = [
-        "Çiçekler kokusunu salmış, kuşlar cıvıldamış, güneş içlerini ısıtmış.",
-        "Adım adım ilerlerken sayılar bir, iki, üç diye şarkı söylemiş adeta.",
-        "Renkler birbirine karışmış; kırmızı, mavi ve sarı gökkuşağında buluşmuş.",
-        "Dostlar birbirine sarılmış, kahkahaları çayırlara yayılmış.",
+    _kav = bu._anahtar_kavramlar(konu, 3)
+    _k1 = _kav[0] if _kav else konu
+    ek_sablonlari = [
+        "{a} çiçeklerin arasında neşeyle koşmuş, {b} arkasından kahkahalarla gelmiş.",
+        "{b} gökyüzündeki bulutlara bakıp 'ne kadar güzeller!' demiş gülümseyerek.",
+        "{a} bir kelebeğin renkli kanatlarını saymış, hayran kalmış ona.",
+        "Yolun kenarında {k1} ile ilgili parlak bir iz görmüşler ikisi de.",
+        "{b} arkadaşına sımsıkı sarılmış, 'iyi ki varsın' demiş içtenlikle.",
+        "{a} elini güneşe uzatmış, parmakları sıcacık olmuş gülümseyerek.",
+        "İki dost birlikte bir, iki, üç diye sayarak zıplamış çimenlerde.",
+        "{b} kırmızı bir balon bulmuş, {a} mavi balonu gökyüzüne bırakmış.",
+        "Kuşlar başlarının üzerinde neşeyle ötüşmüş, dostlar şarkıya katılmış.",
+        "{a} yere küçük taşlarla bir kalp yapmış, {b} üstüne çiçekler koymuş.",
+        "Rüzgar tatlı tatlı esmiş, yapraklar dans etmiş dostların çevresinde.",
+        "{b} gözlerini kapatıp dilek tutmuş, {a} sessizce eşlik etmiş ona.",
     ]
     bolumler = []
+    _kullanilan = set()
     for idx, (bt, gv) in enumerate(zip(bolum_basliklari, govde)):
         metin = gv
-        j = 0
-        while len(metin) < 780:
-            metin += " " + ekler[(idx + j) % len(ekler)]
+        for _c in bu._cumleler(metin):
+            _kullanilan.add(_norm(_c))
+        j, deneme = 0, 0
+        while len(metin) < 780 and deneme < 60:
+            aday = ek_sablonlari[(idx * 3 + j) % len(ek_sablonlari)].format(a=a, b=b, k1=_k1)
             j += 1
+            deneme += 1
+            if _norm(aday) in _kullanilan:
+                continue
+            _kullanilan.add(_norm(aday))
+            metin += " " + aday
         bolumler.append({"baslik": bt, "metin": metin})
     senaryo = {"baslik": baslik, "bolumler": bolumler, "sarkilar": _sarki_yedekleri(konu, karakterler)}
     return _masal_uzunluk_duzelt(senaryo)
@@ -168,11 +201,20 @@ def _masal_uzunluk_duzelt(senaryo):
         "Dostlar kahkahalarla etrafa neşe saçmış.",
     ]
     i = 0
+    _kullanilan = {_norm(c) for b in (senaryo.get("bolumler") or []) for c in bu._cumleler(b.get("metin"))}
+    _atlar = 0
     while toplam(senaryo) < 4600 and senaryo.get("bolumler"):
         b = senaryo["bolumler"][i % len(senaryo["bolumler"])]
         ek = ekler[i % len(ekler)]
-        b["metin"] = (b.get("metin") or "").rstrip() + " " + ek
         i += 1
+        if _norm(ek) in _kullanilan:  # ayni cumle/paragraf tekrarlanmaz
+            _atlar += 1
+            if _atlar >= len(ekler):  # havuz tukendi: sonsuz dongu yerine kir
+                break
+            continue
+        _atlar = 0
+        _kullanilan.add(_norm(ek))
+        b["metin"] = (b.get("metin") or "").rstrip() + " " + ek
     while toplam(senaryo) > 5450 and senaryo.get("bolumler"):
         en = max(senaryo["bolumler"], key=lambda x: len(x.get("metin") or ""))
         cs = bu._cumleler(en.get("metin"))
@@ -192,7 +234,10 @@ def llm_masal(konu, karakterler, env):
         "\"sarkilar\":[{\"baslik\":\"...\",\"sozler\":[\"8 satir\"]}]}. "
         "5 bölüm, toplam anlatım 4500-5500 karakter; 3 kafiyeli akılda kalıcı şarkı "
         "(her biri 8 satır, nakarat tekrarlı). Eğitici (renkler/sayılar/dostluk), neşeli, "
-        "karanlık/korkutucu hiçbir öge yok. Bölüm başlıkları konuya özel ve farklı.")
+        "karanlık/korkutucu hiçbir öge yok. Bölüm başlıkları konuya özel MASALSI başlıklar olsun "
+        "('Gökkuşağı Köprüsü', 'Yıldızların Şarkısı' gibi); belgesel şablon başlıkları "
+        "('Uzmanlar Ne Diyor?', 'Perde Arkası', 'Kanıtlar', 'Hayatımızı Nasıl Etkileyecek?') KESİNLİKLE "
+        "kullanma. Aynı paragrafı/cümleyi farklı bölümlerde tekrarlama.")
     def _parse(t):
         s, e = str(t).find("{"), str(t).rfind("}")
         d = json.loads(str(t)[s:e + 1])
@@ -248,6 +293,23 @@ def masal_uret(konu, karakterler, env=None, llm_fn=None):
     if not s or len(s.get("bolumler") or []) != 5 or len(s.get("sarkilar") or []) != 3:
         print("Masal: LLM yetersiz, deterministik yedekteyiz.", flush=True)
         s = masal_yedek(konu, karakterler)
+    # Masalsi baslik + tekrar korumasi: belgesel sablonlari ve yinelenen paragraflar yedekle degisir.
+    _belgesel_ifadeleri = ("uzmanlar ne diyor", "perde arkası", "kanıtlar", "kanitlar",
+                           "hayatımızı nasıl etkileyecek", "hayatimizi nasil etkileyecek")
+    _masalsi = _masalsi_basliklar(konu, karakterler)
+    _gorulen_paragraf = set()
+    _yedek_bolumler = masal_yedek(konu, karakterler).get("bolumler") or []
+    for _i, _b in enumerate(s.get("bolumler") or []):
+        _bt = str(_b.get("baslik") or "")
+        _btn = _bt.replace("İ", "i").replace("I", "ı").lower()
+        if any(x in _btn for x in _belgesel_ifadeleri) and _i < len(_masalsi):
+            _b["baslik"] = _masalsi[_i]
+        _metin_norm = _norm(_b.get("metin") or "")
+        if _metin_norm and _metin_norm in _gorulen_paragraf and _i < len(_yedek_bolumler):
+            _b["metin"] = _yedek_bolumler[_i].get("metin") or _b.get("metin")
+            _metin_norm = _norm(_b.get("metin") or "")
+        if _metin_norm:
+            _gorulen_paragraf.add(_metin_norm)
     return s
 
 
@@ -511,86 +573,129 @@ def _koyult(rgb, oran=0.62):
 
 
 def _arkaplan_ciz(img, idx, t, variant):
-    """Parlak masal arka plani: gokyuzu, donen gunes, suruklenen bulutlar, tepeler, balonlar."""
+    """Katmanli masal arka plani (variant: 0 cayir, 1 gokkusagi koprusu, 2 gece ormani,
+    3 seker bulutlari, 4 deniz kiyisi). Koordlar img boyutuna gore olceklenir (SS uyumlu)."""
     import random as _rnd
     from PIL import ImageDraw
     d = ImageDraw.Draw(img, "RGBA")
-    W, H = 1920, 1080
-    if variant == 4:  # yildizli gece (parlak, neşeli)
+    W, H = img.size
+    u = W / 1920.0
+    # --- gokyuzu + gun(es/ay ---
+    if variant == 2:  # Yildizli Gece Ormani
         d.rectangle([0, 0, W, H], fill=(52, 68, 160))
         rng = _rnd.Random(900 + idx)
-        for _ in range(80):
-            x, y = rng.randint(0, W - 1), rng.randint(0, 560)
-            parlak = 160 + int(90 * (0.5 + 0.5 * math.sin(t * 2 + x)))
-            d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(255, 244, 180, parlak))
-        # ay
-        d.ellipse([1560, 90, 1750, 280], fill=(255, 241, 170), outline=(240, 200, 90), width=6)
-        d.ellipse([1620, 130, 1680, 190], fill=(245, 220, 140))
+        for _ in range(90):
+            x, y = rng.randint(0, W - 1), rng.randint(0, int(560 * u))
+            parlak = 170 + int(80 * (0.5 + 0.5 * math.sin(t * 2 + x)))
+            d.ellipse([x - 3 * u, y - 3 * u, x + 3 * u, y + 3 * u], fill=(255, 244, 180, parlak))
+        d.ellipse([1560 * u, 90 * u, 1750 * u, 280 * u], fill=(255, 241, 170), outline=(240, 200, 90), width=max(3, int(6 * u)))
+        d.ellipse([1620 * u, 130 * u, 1680 * u, 190 * u], fill=(245, 220, 140))
+    elif variant == 3:  # Seker Bulutlari Ulkesi
+        d.rectangle([0, 0, W, H], fill=(255, 205, 225))
+        gx, gy = 1650 * u, 180 * u
+        d.ellipse([gx - 80 * u, gy - 80 * u, gx + 80 * u, gy + 80 * u], fill=(255, 170, 200), outline=(240, 130, 170), width=max(3, int(6 * u)))
+    elif variant == 4:  # Deniz Kiyisi
+        d.rectangle([0, 0, W, int(620 * u)], fill=(140, 215, 250))
+        gx, gy = 1700 * u, 160 * u
+        d.ellipse([gx - 80 * u, gy - 80 * u, gx + 80 * u, gy + 80 * u], fill=(255, 214, 64), outline=(240, 170, 30), width=max(3, int(6 * u)))
     else:
-        gokler = {0: (135, 206, 250), 1: (150, 215, 250), 2: (160, 225, 215), 3: (255, 205, 150)}
+        gokler = {0: (135, 206, 250), 1: (150, 215, 250)}
         d.rectangle([0, 0, W, H], fill=gokler.get(variant, (135, 206, 250)))
-        # donen gunes
-        gx, gy = 1680, 170
+        gx, gy = 1680 * u, 170 * u
         for k in range(12):
-            a = t * 0.25 + k * (math.pi / 6)
-            x2, y2 = gx + int(135 * math.cos(a)), gy + int(135 * math.sin(a))
-            d.line([(gx + int(95 * math.cos(a)), gy + int(95 * math.sin(a))), (x2, y2)],
-                   fill=(255, 190, 60), width=13)
-        d.ellipse([gx - 82, gy - 82, gx + 82, gy + 82], fill=(255, 214, 64), outline=(240, 170, 30), width=6)
-        d.ellipse([gx - 30, gy - 18, gx - 12, gy - 2], fill=(90, 60, 20))
-        d.ellipse([gx + 14, gy - 18, gx + 32, gy - 2], fill=(90, 60, 20))
-        d.arc([gx - 34, gy - 6, gx + 34, gy + 38], start=15, end=165, fill=(90, 60, 20), width=7)
-    # suruklenen bulutlar
+            aa = t * 0.25 + k * (math.pi / 6)
+            d.line([(gx + int(95 * u * math.cos(aa)), gy + int(95 * u * math.sin(aa))),
+                    (gx + int(135 * u * math.cos(aa)), gy + int(135 * u * math.sin(aa)))],
+                   fill=(255, 190, 60), width=max(3, int(13 * u)))
+        d.ellipse([gx - 82 * u, gy - 82 * u, gx + 82 * u, gy + 82 * u], fill=(255, 214, 64), outline=(240, 170, 30), width=max(3, int(6 * u)))
+        d.ellipse([gx - 30 * u, gy - 18 * u, gx - 12 * u, gy - 2 * u], fill=(90, 60, 20))
+        d.ellipse([gx + 14 * u, gy - 18 * u, gx + 32 * u, gy - 2 * u], fill=(90, 60, 20))
+        d.arc([gx - 34 * u, gy - 6 * u, gx + 34 * u, gy + 38 * u], start=15, end=165, fill=(90, 60, 20), width=max(3, int(7 * u)))
+    # --- suruklenen bulutlar (seker bulutlarinda pembe/beyaz yumusak) ---
     for ci in range(5):
         hiz = 14 + ci * 5
-        cx = int(((ci * 430 + t * hiz) % (W + 420)) - 210)
-        cy = 90 + (ci * 53) % 240
-        beyaz = (255, 255, 255, 235) if variant != 4 else (205, 215, 255, 200)
+        cx = int(((ci * 430 + t * hiz * u) % (W + 420 * u)) - 210 * u)
+        cy = int((90 + (ci * 53) % 240) * u)
+        beyaz = (255, 255, 255, 235) if variant != 2 else (205, 215, 255, 200)
+        if variant == 3:
+            beyaz = (255, 235, 245, 245)
         for (dx, dy, rx, ry) in [(0, 0, 92, 42), (-70, 14, 58, 32), (72, 14, 62, 34)]:
-            d.ellipse([cx + dx - rx, cy + dy - ry, cx + dx + rx, cy + dy + ry], fill=beyaz)
-    # gokkusagi (bazi varyantlarda)
-    if variant in (1, 3):
-        cxr, cyr = 1620, 760
+            d.ellipse([cx + (dx - rx) * u, cy + (dy - ry) * u, cx + (dx + rx) * u, cy + (dy + ry) * u], fill=beyaz)
+    # --- gokkusagi: kopru variantinda merkezde buyuk, digerlerinde sagda ---
+    if variant == 1:
+        cxr, cyr = int(960 * u), int(860 * u)
         for ri, renk in enumerate([(255, 92, 92), (255, 166, 66), (255, 220, 80), (96, 197, 107), (92, 164, 240), (168, 130, 245)]):
-            r = 560 - ri * 34
-            d.arc([cxr - r, cyr - r, cxr + r, cyr + r], start=180, end=360, fill=renk + (235,), width=30)
-    # tepeler
-    d.ellipse([-220, 640, 1050, 1220], fill=(120, 205, 105), outline=(80, 165, 70), width=5)
-    d.ellipse([760, 700, 2180, 1280], fill=(96, 190, 92), outline=(70, 150, 62), width=5)
-    # agaclar
+            r = (620 - ri * 36) * u
+            d.arc([cxr - r, cyr - r, cxr + r, cyr + r], start=180, end=360, fill=renk + (240,), width=max(4, int(30 * u)))
+        # kopru govdesi
+        d.rectangle([cxr - 620 * u, cyr - 26 * u, cxr + 620 * u, cyr + 16 * u], fill=(255, 248, 220), outline=(220, 170, 90), width=max(3, int(5 * u)))
+        for kx in range(-600, 601, 90):
+            d.line([(cxr + kx * u, cyr - 26 * u), (cxr + kx * u, cyr + 16 * u)], fill=(220, 170, 90), width=max(2, int(4 * u)))
+    elif variant in (0, 3):
+        cxr, cyr = int(1620 * u), int(760 * u)
+        for ri, renk in enumerate([(255, 92, 92), (255, 166, 66), (255, 220, 80), (96, 197, 107), (92, 164, 240), (168, 130, 245)]):
+            r = (560 - ri * 34) * u
+            d.arc([cxr - r, cyr - r, cxr + r, cyr + r], start=180, end=360, fill=renk + (235,), width=max(4, int(30 * u)))
+    # --- zemin katmanlari ---
+    if variant == 4:  # deniz kiyisi: kum + dalgalar
+        d.rectangle([0, int(620 * u), W, H], fill=(120, 200, 235))
+        for wi in range(3):
+            wy = int((680 + wi * 70) * u + 14 * math.sin(t * 1.6 + wi))
+            d.arc([-60 * u, wy - 60 * u, W + 60 * u, wy + 90 * u], start=0, end=180, fill=(255, 255, 255, 220), width=max(3, int(9 * u)))
+        d.rectangle([0, int(880 * u), W, H], fill=(250, 222, 158))
+        rng_s = _rnd.Random(700 + idx)
+        for _ in range(22):
+            sx, sy = rng_s.randint(20, 1900), rng_s.randint(900, 1040)
+            d.ellipse([(sx - 9) * u, (sy - 7) * u, (sx + 9) * u, (sy + 7) * u], fill=(255, 180, 150), outline=(220, 130, 100), width=max(2, int(3 * u)))
+    elif variant == 2:  # gece ormani: koyu yesil katmanlar + agaclar on planda
+        d.ellipse([-260 * u, 600 * u, 1100 * u, 1220 * u], fill=(52, 120, 72))
+        d.ellipse([700 * u, 680 * u, 2200 * u, 1300 * u], fill=(38, 100, 60))
+    elif variant == 3:  # seker bulutlari: pembe/beyaz yumusak zemin
+        d.ellipse([-260 * u, 620 * u, 1100 * u, 1240 * u], fill=(255, 214, 232))
+        d.ellipse([700 * u, 700 * u, 2200 * u, 1300 * u], fill=(255, 192, 220))
+    else:
+        d.ellipse([-220 * u, 600 * u, 1100 * u, 1240 * u], fill=(150, 218, 120))
+        d.ellipse([700 * u, 680 * u, 2200 * u, 1300 * u], fill=(110, 200, 105))
+        d.ellipse([-100 * u, 780 * u, 900 * u, 1250 * u], fill=(96, 190, 92))
+    # --- agaclar (gece variantinda siluet tonunda) ---
     rng2 = _rnd.Random(400 + idx)
     for _ in range(4):
-        tx = rng2.randint(80, 1840)
-        ty = rng2.randint(760, 900)
-        d.rectangle([tx - 13, ty, tx + 13, ty + 95], fill=(146, 96, 58), outline=(110, 70, 40), width=4)
+        tx = rng2.randint(80, 1840) * u
+        ty = rng2.randint(750, 900) * u
+        govde = (90, 70, 90) if variant == 2 else (146, 96, 58)
+        yaprak = (48, 110, 70) if variant == 2 else (84, 180, 84)
+        d.rectangle([tx - 13 * u, ty, tx + 13 * u, ty + 95 * u], fill=govde, outline=govde, width=max(2, int(4 * u)))
         for (dx, dy, rr) in [(0, -70, 78), (-55, -25, 52), (55, -25, 52)]:
-            d.ellipse([tx + dx - rr, ty + dy - rr, tx + dx + rr, ty + dy + rr],
-                      fill=(84, 180, 84), outline=(55, 130, 55), width=5)
-    # kuslar (kucuk "v" kanatlar, hafif hareket)
-    for bi in range(3):
-        bx = int((bi * 620 + t * 26) % (W + 160) - 80)
-        by = 150 + bi * 55 + int(10 * math.sin(t * 1.7 + bi))
-        d.arc([bx - 26, by - 12, bx, by + 14], start=200, end=340, fill=(60, 80, 110), width=5)
-        d.arc([bx, by - 12, bx + 26, by + 14], start=200, end=340, fill=(60, 80, 110), width=5)
-    # cicekler
-    rng3 = _rnd.Random(800 + idx)
-    for _ in range(36):
-        fx, fy = rng3.randint(20, 1900), rng3.randint(880, 1040)
-        renk = rng3.choice([(255, 110, 150), (255, 200, 80), (255, 255, 255), (200, 140, 255), (120, 210, 255)])
-        for k in range(5):
-            a = k * (math.pi / 2.5)
-            px_, py_ = fx + int(11 * math.cos(a)), fy + int(11 * math.sin(a))
-            d.ellipse([px_ - 8, py_ - 8, px_ + 8, py_ + 8], fill=renk)
-        d.ellipse([fx - 5, fy - 5, fx + 5, fy + 5], fill=(255, 170, 40))
-    # ucan balonlar
-    balon_renkleri = [(255, 92, 92), (92, 164, 240), (255, 200, 80), (168, 130, 245), (96, 197, 107)]
-    for bi in range(4):
-        hiz = 22 + bi * 6
-        bx = int((140 + bi * 450 + 60 * math.sin(t * 0.9 + bi * 1.7)) % (W + 200) - 100)
-        by = int(1080 - ((t * hiz + bi * 260) % 1250) + 120)
-        renk = balon_renkleri[(bi + idx) % len(balon_renkleri)]
-        d.ellipse([bx - 34, by - 44, bx + 34, by + 44], fill=renk, outline=_koyult(renk), width=5)
-        d.line([(bx, by + 44), (bx + int(8 * math.sin(t * 2 + bi)), by + 108)], fill=(110, 90, 80), width=3)
+            d.ellipse([(tx + dx - rr) * u, (ty + dy - rr) * u, (tx + dx + rr) * u, (ty + dy + rr) * u],
+                      fill=yaprak, outline=_koyult(yaprak), width=max(2, int(5 * u)))
+    # --- kuslar (gunduz variantlarinda) ---
+    if variant != 2:
+        for bi in range(3):
+            bx = int(((bi * 620 + t * 26) % (W + 160 * u)) - 80 * u)
+            by = int((150 + bi * 55) * u + 10 * u * math.sin(t * 1.7 + bi))
+            d.arc([bx - 26 * u, by - 12 * u, bx, by + 14 * u], start=200, end=340, fill=(60, 80, 110), width=max(2, int(5 * u)))
+            d.arc([bx, by - 12 * u, bx + 26 * u, by + 14 * u], start=200, end=340, fill=(60, 80, 110), width=max(2, int(5 * u)))
+    # --- cicekler (kum/gece haric) ---
+    if variant not in (2, 4):
+        rng3 = _rnd.Random(800 + idx)
+        for _ in range(36):
+            fx, fy = rng3.randint(20, 1900) * u, rng3.randint(880, 1040) * u
+            renk = rng3.choice([(255, 110, 150), (255, 200, 80), (255, 255, 255), (200, 140, 255), (120, 210, 255)])
+            for k in range(5):
+                aa = k * (math.pi / 2.5)
+                px_, py_ = fx + int(11 * u * math.cos(aa)), fy + int(11 * u * math.sin(aa))
+                d.ellipse([px_ - 8 * u, py_ - 8 * u, px_ + 8 * u, py_ + 8 * u], fill=renk)
+            d.ellipse([fx - 5 * u, fy - 5 * u, fx + 5 * u, fy + 5 * u], fill=(255, 170, 40))
+    # --- ucan balonlar (gece haric) ---
+    if variant != 2:
+        balon_renkleri = [(255, 92, 92), (92, 164, 240), (255, 200, 80), (168, 130, 245), (96, 197, 107)]
+        for bi in range(4):
+            hiz = 22 + bi * 6
+            bx = int((140 + bi * 450) * u + 60 * u * math.sin(t * 0.9 + bi * 1.7))
+            by = int(H - ((t * hiz * u + bi * 260 * u) % (1250 * u)) + 120 * u)
+            renk = balon_renkleri[(bi + idx) % len(balon_renkleri)]
+            d.ellipse([bx - 34 * u, by - 44 * u, bx + 34 * u, by + 44 * u], fill=renk, outline=_koyult(renk), width=max(2, int(5 * u)))
+            d.line([(bx, by + 44 * u), (bx + int(8 * u * math.sin(t * 2 + bi)), by + 108 * u)], fill=(110, 90, 80), width=max(2, int(3 * u)))
     return img
 
 
@@ -601,7 +706,7 @@ def _muzik_notasi(drw, x, y, olcek, renk):
                  (x + 42 * olcek, y - 22 * olcek), (x + 19 * olcek, y - 30 * olcek)], fill=renk)
 
 
-def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
+def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0, dinle=False):
     """Yuvarlak hatli sevimli 2D karakter (tur bazli kulak/agiz detaylari)."""
     from PIL import ImageDraw
     d = ImageDraw.Draw(img, "RGBA")
@@ -614,6 +719,8 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
     bob = -abs(math.sin(t * 2.1 + faz)) * zipla
     cy = taban_y + bob
     govde_w, govde_h = int(150 * s), int(190 * s)
+    # yumusak zemin golgesi (ziplamadan bagimsiz, taban_y'de sabit)
+    d.ellipse([cx - 115 * s, taban_y - 16 * s, cx + 115 * s, taban_y + 18 * s], fill=(60, 95, 60, 75))
     # ayaklar
     d.ellipse([cx - 88 * s, cy - 26 * s, cx - 18 * s, cy + 6 * s], fill=koyu)
     d.ellipse([cx + 18 * s, cy - 26 * s, cx + 88 * s, cy + 6 * s], fill=koyu)
@@ -622,6 +729,19 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
                         radius=int(48 * s), fill=kiyafet, outline=_koyult(kiyafet), width=max(3, int(5 * s)))
     d.ellipse([cx - 42 * s, cy - govde_h + 62 * s, cx + 42 * s, cy - govde_h + 150 * s],
               fill=(255, 250, 235), outline=_koyult(kiyafet), width=max(2, int(4 * s)))
+    # yakali + dugmeli sevimli kiyafet detayi
+    d.polygon([(cx - 34 * s, cy - govde_h + 6 * s), (cx, cy - govde_h + 44 * s), (cx - 14 * s, cy - govde_h + 2 * s)],
+              fill=(255, 255, 255), outline=_koyult(kiyafet))
+    d.polygon([(cx + 34 * s, cy - govde_h + 6 * s), (cx, cy - govde_h + 44 * s), (cx + 14 * s, cy - govde_h + 2 * s)],
+              fill=(255, 255, 255), outline=_koyult(kiyafet))
+    for _bi in range(3):
+        _by = cy - govde_h + (70 + _bi * 38) * s
+        d.ellipse([cx - 8 * s, _by - 8 * s, cx + 8 * s, _by + 8 * s], fill=(255, 255, 255), outline=_koyult(kiyafet))
+    # omuz eklemleri (kollar govdeye dogal bagli)
+    for _yon in (-1, 1):
+        _sx = cx + _yon * (govde_w // 2 - 4 * s)
+        _sy = cy - govde_h + 48 * s
+        d.ellipse([_sx - 24 * s, _sy - 24 * s, _sx + 24 * s, _sy + 24 * s], fill=kurk, outline=koyu)
     # kollar (sallanir)
     sall = math.sin(t * 2.4 + faz) * 22 * s
     d.line([(cx - govde_w // 2 + 6 * s, cy - govde_h + 45 * s),
@@ -631,6 +751,8 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
     # bas
     bas_r = int(105 * s)
     bas_cy = cy - govde_h - bas_r + int(38 * s)
+    if dinle:  # dinleyen karakter: basi hafifce sallar
+        bas_cy += int(6 * s * math.sin(t * 2.3 + faz))
     # kulaklar (ture gore)
     kulak_sall = math.sin(t * 2.8 + faz) * 10 * s
     if "tavşan" in tur or "tavsan" in tur:
@@ -645,6 +767,9 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
             d.polygon([(cx + yon * 88 * s, bas_cy - bas_r + 18 * s),
                        (cx + yon * 30 * s, bas_cy - bas_r - 66 * s),
                        (cx + yon * 8 * s, bas_cy - bas_r + 34 * s)], fill=kurk, outline=koyu)
+            d.polygon([(cx + yon * 66 * s, bas_cy - bas_r + 16 * s),
+                       (cx + yon * 34 * s, bas_cy - bas_r - 34 * s),
+                       (cx + yon * 22 * s, bas_cy - bas_r + 20 * s)], fill=(255, 190, 205))
     elif "köpek" in tur or "kopek" in tur:
         for yon in (-1, 1):
             d.ellipse([cx + yon * 78 * s - 30 * s, bas_cy - bas_r + 8 * s,
@@ -678,6 +803,7 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
             d.ellipse([gx - 19 * s, gy - 25 * s, gx + 19 * s, gy + 25 * s], fill=(255, 255, 255), outline=koyu, width=max(2, int(3 * s)))
             d.ellipse([gx - 10 * s, gy - 14 * s, gx + 10 * s, gy + 14 * s], fill=goz_r)
             d.ellipse([gx - 5 * s, gy - 10 * s, gx + 3 * s, gy - 2 * s], fill=(255, 255, 255))
+            d.ellipse([gx + 4 * s, gy + 4 * s, gx + 9 * s, gy + 9 * s], fill=(255, 255, 255))  # cift catchlight
     # burun
     if "kuş" in tur or "kus" in tur or "papağan" in tur:
         d.polygon([(cx - 16 * s, bas_cy + 16 * s), (cx + 16 * s, bas_cy + 16 * s), (cx, bas_cy + 40 * s)],
@@ -687,12 +813,18 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
                fill=koyu, width=max(4, int(13 * s)))
     else:
         d.ellipse([cx - 13 * s, bas_cy + 12 * s, cx + 13 * s, bas_cy + 32 * s], fill=(230, 110, 130), outline=(190, 80, 100))
+        for _yon2 in (-1, 1):  # burun delikleri
+            d.ellipse([cx + _yon2 * 6 * s - 2.5 * s, bas_cy + 19 * s, cx + _yon2 * 6 * s + 2.5 * s, bas_cy + 24 * s],
+                      fill=(150, 60, 80))
     # agiz: genlige gore acilir (dudak senkronu)
     a = max(0.0, min(1.2, float(agiz)))
     if a > 0.07:
         aw, ah = int(52 * s * (0.5 + 0.5 * a)), max(6, int((12 + 44 * a) * s))
         my = bas_cy + 46 * s
         d.ellipse([cx - aw // 2, my, cx + aw // 2, my + ah], fill=(120, 35, 45), outline=(90, 25, 35))
+        if ah > 18 * s:  # ust disler
+            d.rounded_rectangle([cx - aw // 3, my + 2 * s, cx + aw // 3, my + ah * 0.42],
+                                radius=max(2, int(4 * s)), fill=(255, 255, 255))
         d.ellipse([cx - aw // 3, my + ah * 0.55, cx + aw // 3, my + ah], fill=(255, 130, 160))
     else:
         d.arc([cx - 30 * s, bas_cy + 34 * s, cx + 30 * s, bas_cy + 78 * s], start=20, end=160,
@@ -713,33 +845,180 @@ def _karakter_ciz(img, cx, taban_y, olcek, kisi, t, agiz, kirp, zipla, faz=0.0):
     return img
 
 
-def _sahne_karesi_ciz(sahne_idx, segment, t_rel, dur, t_global, agiz_amp, kart, kirp_seed=0, sarki_satiri=None):
-    """Tek kare native vektorel cizgi film sahnesi (arka plan + karakterler + notalar)."""
-    from PIL import Image
-    img = Image.new("RGB", (1920, 1080), (135, 206, 250))
+_SAYI_KELIMELERI = {"bir": 1, "iki": 2, "üç": 3, "uc": 3, "dört": 4, "dort": 4, "beş": 5, "bes": 5,
+                    "altı": 6, "alti": 6, "yedi": 7, "sekiz": 8, "dokuz": 9, "on": 10}
+_RENK_KELIMELERI = {"kırmızı": (238, 84, 84), "kirmizi": (238, 84, 84), "sarı": (250, 205, 80),
+                    "sari": (250, 205, 80), "mavi": (92, 164, 240), "yeşil": (96, 197, 107),
+                    "yesil": (96, 197, 107), "turuncu": (247, 147, 68), "pembe": (248, 120, 180),
+                    "mor": (168, 130, 245), "beyaz": (250, 250, 250), "kahverengi": (160, 105, 70)}
+
+
+def _cumle_konusani(metin, oran, karakterler):
+    """Cümledeki karakter adina gore konusani bulur; yoksa cumle sirasina gore donusur."""
+    import re as _re2
+    cumleler = bu._cumleler(metin) or [str(metin or "")]
+    si = min(len(cumleler) - 1, max(0, int(oran * len(cumleler))))
+    cumle_norm = _norm(cumleler[si])
+    for i, k in enumerate(karakterler or []):
+        ad = _norm(k.get("ad") or "")
+        if ad and ad in cumle_norm:
+            return i
+    return si % max(len(karakterler or [1]), 1)
+
+
+def _egitici_kart_ciz(drw, metin, S=1):
+    """Metindeki sayi/renk gecince buyuk egitici kart cizer; cizdiyse True."""
+    import re as _re3
+    t = _norm(metin)
+    sayi = None
+    m = _re3.search(r"\b(\d{1,2})\b", t)
+    if m:
+        sayi = m.group(1)
+    else:
+        for kelime, deger in _SAYI_KELIMELERI.items():
+            if re.search(r"\b" + kelime + r"\b", t):
+                sayi = str(deger)
+                break
+    renk_adi = renk_rgb = None
+    for ad, rgb in _RENK_KELIMELERI.items():
+        if re.search(r"\b" + ad + r"\b", t):
+            renk_adi, renk_rgb = ad.upper(), rgb
+            break
+    if sayi is None and renk_adi is None:
+        return False
+    x0, y0 = int(56 * S), int(150 * S)
+    if sayi is not None:
+        r = int(78 * S)
+        drw.ellipse([x0, y0, x0 + 2 * r, y0 + 2 * r], fill=(255, 248, 220), outline=(255, 140, 66), width=max(3, int(7 * S)))
+        drw.text((x0 + r, y0 + r), sayi, fill=(232, 93, 4), font=bu._font(int(105 * S)), anchor="mm")
+        x0 += 2 * r + int(26 * S)
+    if renk_adi is not None:
+        w = int(330 * S)
+        drw.rounded_rectangle([x0, y0 + int(28 * S), x0 + w, y0 + int(128 * S)], radius=int(28 * S),
+                              fill=renk_rgb, outline=(255, 255, 255), width=max(3, int(6 * S)))
+        drw.text((x0 + w // 2, y0 + int(78 * S)), renk_adi, fill=(255, 255, 255), font=bu._font(int(52 * S)),
+                 anchor="mm", stroke_width=max(2, int(4 * S)), stroke_fill=(60, 50, 40))
+    return True
+
+
+def _sahne_karesi_ciz(sahne_idx, segment, t_rel, dur, t_global, agiz_amp, kart, kirp_seed=0,
+                      sarki_satiri=None, konusani=None, egitim_metin=None):
+    """Tek kare native vektorel sahne (2x supersampling + Lanczos kucultme).
+
+    Konusmaci kilidi: anlatimda yalnizca cumlenin sahibi konusur (digeri dinler
+    ve basi sallanir); yalnizca sarkida ikisi birden soyler.
+    """
+    from PIL import Image, ImageDraw
+    SS = 2
+    img = Image.new("RGB", (1920 * SS, 1080 * SS), (135, 206, 250)).convert("RGBA")
     variant = sahne_idx % 5
     _arkaplan_ciz(img, sahne_idx, t_global, variant)
-    d = None
     kisiler = (kart or {}).get("karakterler") or []
-    zipla = 26 if segment.get("tip") == "sarki" else 10
+    zipla = 26 * SS if segment.get("tip") == "sarki" else 10 * SS
+    if konusani is None:
+        if segment.get("tip") == "sarki":
+            konusani = "ikisi"
+        else:
+            _oran = min(1.0, max(0.0, t_rel / max(dur, 0.01)))
+            konusani = _cumle_konusani(segment.get("metin") or "", _oran, kisiler)
     for ci, kisi in enumerate(kisiler[:2]):
-        cx = 640 if ci == 0 else 1290
-        olcek = 1.05 if ci == 0 else 0.95
+        cx = (640 if ci == 0 else 1290) * SS
+        olcek = (1.05 if ci == 0 else 0.95) * SS
         kirp = ((t_global + ci * 1.7 + kirp_seed) % 3.9) < 0.14
-        amp = agiz_amp if (ci == 0 or segment.get("tip") == "sarki") else agiz_amp * 0.4
-        _karakter_ciz(img, cx, 1010, olcek, kisi, t_global, amp, kirp, zipla, faz=ci * 1.3)
+        konusan = (konusani == "ikisi" or konusani == ci)
+        amp = agiz_amp if konusan else 0.0
+        _karakter_ciz(img, cx, 1010 * SS, olcek, kisi, t_global, amp, kirp, zipla,
+                      faz=ci * 1.3, dinle=not konusan)
     if segment.get("tip") == "sarki":
-        from PIL import ImageDraw as _ID2
-        dd = _ID2.Draw(img, "RGBA")
+        dd = ImageDraw.Draw(img, "RGBA")
         renkler = [(255, 92, 140), (92, 164, 240), (255, 170, 40), (96, 197, 107), (168, 130, 245)]
         for ni in range(7):
-            nx = int((ni * 270 + t_global * 40) % 2000 - 40)
-            ny = int(300 + 240 * math.sin(t_global * 1.4 + ni * 1.9) + (ni % 3) * 40)
-            _muzik_notasi(dd, nx, ny, 1.1, renkler[ni % len(renkler)])
-    return img.convert("RGBA")
+            nx = int(((ni * 270 + t_global * 40) % 2000 - 40) * SS)
+            ny = int((300 + 240 * math.sin(t_global * 1.4 + ni * 1.9) + (ni % 3) * 40) * SS)
+            _muzik_notasi(dd, nx, ny, 1.1 * SS, renkler[ni % len(renkler)])
+    # Buyuk karaoke karti (alt-orta, kalin renkli konturlu)
+    if sarki_satiri:
+        dd = ImageDraw.Draw(img, "RGBA")
+        satirlar = sarki_satiri if isinstance(sarki_satiri, list) else [sarki_satiri]
+        y0 = int(640 * SS)
+        dd.rounded_rectangle([int(200 * SS), y0, int(1720 * SS), y0 + int((70 + 92 * len(satirlar[:2])) * SS)],
+                             radius=int(28 * SS), fill=(38, 70, 83, 195), outline=(255, 213, 79, 255), width=max(3, int(5 * SS)))
+        for j, s in enumerate(satirlar[:2]):
+            dd.text((960 * SS, y0 + int((58 + j * 92) * SS)), str(s)[:60],
+                    fill=(255, 235, 150) if j == 0 else (220, 230, 240),
+                    font=bu._font(int(62 * SS)), anchor="mm",
+                    stroke_width=max(3, int(6 * SS)), stroke_fill=(20, 40, 60, 255))
+    # Egitsel kart (sayi/renk) o anki cumle/satirdan
+    _em = egitim_metin
+    if _em is None:
+        if sarki_satiri:
+            _em = " ".join(sarki_satiri if isinstance(sarki_satiri, list) else [sarki_satiri])
+        else:
+            _oran2 = min(1.0, max(0.0, t_rel / max(dur, 0.01)))
+            _c = bu._cumleler(segment.get("metin") or "") or [""]
+            _em = _c[min(len(_c) - 1, int(_oran2 * len(_c)))] if _c else ""
+    if _em:
+        _egitici_kart_ciz(ImageDraw.Draw(img, "RGBA"), _em, S=SS)
+    # Supersampling: 2x cizimden 1920x1080'e Lanczos kucultme (puruzsuz kenarlar)
+    return img.resize((1920, 1080), Image.LANCZOS).convert("RGBA")
+
 
 
 # ---------------- ana akis ----------------
+def _cocuk_aciklamasi(baslik, konu, bolum_basliklari, baslangiclar, seo, muzik):
+    """Cocuklara/ebeveynlere uygun sicak masal aciklamasi + chapters + muzik kredisi."""
+    giris = (f"Sevgili çocuklar ve değerli ebeveynler, '{baslik}' masalımıza hoş geldiniz! "
+             f"Bu eğlenceli macerada {konu} dünyasında renkleri, sayıları ve dostluğun gücünü birlikte keşfedeceğiz.")
+    paras = seo.get("paragraflar") if seo else []
+    govde = " ".join(paras) if paras else ""
+    soru = (seo or {}).get("soru") or "Sizce bu masalın en sevdiğiniz anı hangisiydi?"
+    hashtagler = ((seo or {}).get("hashtagler") or
+                  ["#cocukmasali", "#cizgifilm", "#masal", "#cocuk", "#aile", "#eglence", "#renkler", "#sayilar"])
+    satirlar = [giris, ""]
+    if govde:
+        satirlar += [govde, ""]
+    satirlar += ["Bölümler:", ""]
+    for i, (b, bas) in enumerate(zip(bolum_basliklari, baslangiclar), 1):
+        satirlar.append(f"{int(bas // 60):02d}:{int(bas % 60):02d} {b}")
+    satirlar += ["",
+                 f"Yorumlara yazın: {soru}",
+                 "",
+                 "TwoD Studyo'ya abone olun; her hafta renkli masallar ve neşeli şarkılarla buluşalım!",
+                 "",
+                 " ".join(str(h) if str(h).startswith("#") else f"#{str(h).replace(' ', '')}" for h in hashtagler),
+                 "",
+                 f"Müzik: {muzik.get('baslik')} — {muzik.get('lisans')} "
+                 f"({muzik.get('kaynak')}: {muzik.get('kaynak_url')})"]
+    return "\n".join(satirlar)
+
+
+def _telegram_kota_bildir(env, kapak, baslik, yayin_sonucu):
+    """YouTube kota/hata durumunda kapakla birlikte acik bildirim gonderir."""
+    token = (env.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat = (env.get("TELEGRAM_CHAT_ID") or env.get("TELEGRAM_ADMIN_ID") or "").strip()
+    if not token or not chat:
+        return False
+    hata = (yayin_sonucu or {}).get("neden") or (yayin_sonucu or {}).get("hata") or ""
+    metin = (f"Çizgi film üretildi ancak YouTube günlük yükleme sınırı dolduğu için yüklenemedi; "
+             f"GitHub Artifacts'tan indirebilirsiniz.\nBaşlık: {baslik}\nHata: {str(hata)[:200]}")
+    try:
+        import requests as _rq
+        if kapak and os.path.exists(kapak):
+            with open(kapak, "rb") as f:
+                r = _rq.post(f"https://api.telegram.org/bot{token}/sendPhoto",
+                             data={"chat_id": chat, "caption": metin},
+                             files={"photo": (os.path.basename(kapak), f, "image/jpeg")}, timeout=120)
+        else:
+            r = _rq.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                         json={"chat_id": chat, "text": metin}, timeout=60)
+        r.raise_for_status()
+        print("Telegram kota bildirimi gonderildi.", flush=True)
+        return True
+    except Exception as e:
+        print(f"UYARI: Telegram kota bildirimi basarisiz: {e}", flush=True)
+        return False
+
+
 def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     env = env if isinstance(env, dict) else ig.load_env()
     if not konu:
@@ -870,9 +1149,7 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     bolum_basliklari = [s.get("baslik") or "" for s in segmentler]
     video_renderle_cizgi(sahneeler, baslangiclar, segmentler, mix_wav, mp4, kart=kart)
     seo = bu.seo_paketi_uret(baslik=baslik, konu=konu, bolum_basliklari=bolum_basliklari, env=env)
-    aciklama = bu.aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=seo)
-    aciklama += (f"\n\nMüzik: {muzik.get('baslik')} — {muzik.get('lisans')} "
-                 f"({muzik.get('kaynak')}: {muzik.get('kaynak_url')})")
+    aciklama = _cocuk_aciklamasi(baslik, konu, bolum_basliklari, baslangiclar, seo, muzik)
     cocuk_etiketleri = list(dict.fromkeys(
         (seo.get("etiketler") or []) + ["cocuk masali", "cocuk sarkilari", "cocuk cizgi film",
                                         "masal anlatimi", "cocuklara ozel", "aile dostu", "kids story"]))
@@ -886,6 +1163,10 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
         if (sonuc_detay["yayin"] or {}).get("durum") == "yuklendi":
             sonuc_detay["telegram_bildirimi"] = bu._telegram_bildir(
                 env, kapak, baslik, sonuc_detay["yayin"].get("url") or "")
+        else:
+            # Kota/hata: kapakla birlikte Telegram'a bildir (GitHub Artifacts yolu)
+            sonuc_detay["telegram_bildirimi"] = _telegram_kota_bildir(
+                env, kapak, baslik, sonuc_detay["yayin"])
     return sonuc_detay
 
 
