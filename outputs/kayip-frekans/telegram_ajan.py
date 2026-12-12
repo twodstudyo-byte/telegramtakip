@@ -730,9 +730,16 @@ def publish_pending(cfg):
             pass
         return None, _kilit_mesaj
     igf = _load_ig(pend["folder"])
-    r = igf.yayinla_akis(video_dosyasi=pend.get("mp4"), baslik=pend.get("baslik") or "BÖLÜM",
-                         seri_no=pend.get("seri_no", 1), bolum_no=pend.get("bolum_no", 1),
-                         seri_adi=pend.get("seri_adi"), kapak_dosyasi=pend.get("kapak"))
+    _ig_hata = ""
+    try:
+        r = igf.yayinla_akis(video_dosyasi=pend.get("mp4"), baslik=pend.get("baslik") or "BÖLÜM",
+                             seri_no=pend.get("seri_no", 1), bolum_no=pend.get("bolum_no", 1),
+                             seri_adi=pend.get("seri_adi"), kapak_dosyasi=pend.get("kapak"))
+    except Exception as e:
+        # Instagram hata verse bile YouTube bagimsiz yuklenmeye devam eder (asagida).
+        _ig_hata = f"{type(e).__name__}: {str(e)[:300]}"
+        print(f"Instagram yayin hatasi (YouTube yine de denenecek): {_ig_hata}", flush=True)
+        r = {}
     pub = (r or {}).get("yayin") or {}
     mid = pub.get("id")
     permalink = ""
@@ -744,17 +751,22 @@ def publish_pending(cfg):
             permalink = node.get("permalink", "")
     except Exception:
         pass
-    coklu = {"youtube": {"durum": "atlandi", "neden": "IG yayini gerceklesmedi"},
-             "tiktok": {"durum": "atlandi", "neden": "IG yayini gerceklesmedi"}}
-    if mid and not (r or {}).get("dry_run"):
-        coklu = _coklu_platform_yayinla(pend)
+    coklu = {"youtube": {"durum": "atlandi", "neden": "yukleme atlandi"},
+             "tiktok": {"durum": "atlandi", "neden": "yukleme atlandi"}}
+    # Platformlar bagimsiz: IG basarisiz/kilitli de olsa YouTube (ve TikTok) denenir.
+    if not (r or {}).get("dry_run") and not ((r or {}).get("durum") == "kilitli"):
+        try:
+            coklu = _coklu_platform_yayinla(pend)
+        except Exception as e:
+            print(f"Coklu platform yayin hatasi: {e}", flush=True)
     hist = state.get("history") or []
-    hist.append({**pend, "media_id": mid, "permalink": permalink,
+    hist.append({**pend, "media_id": mid, "permalink": permalink, "ig_hata": _ig_hata,
                  "yayin_at": datetime.now().isoformat(timespec="seconds"), "coklu_platform": coklu})
     state["history"] = hist
     state.pop("pending", None)
-    state["son_yayin"] = {"durum": "yayinlandi", "bolum_no": pend.get("bolum_no"),
-                          "media_id": mid, "permalink": permalink,
+    _son_durum = "yayinlandi" if mid else ("kismi" if (coklu.get("youtube") or {}).get("durum") == "yuklendi" else "hata")
+    state["son_yayin"] = {"durum": _son_durum, "bolum_no": pend.get("bolum_no"),
+                          "media_id": mid, "permalink": permalink, "ig_hata": _ig_hata,
                           "yayin_at": datetime.now().isoformat(timespec="seconds")}
     save_pending(state)
     # Dizi + merkez durumlarini guncelle (yayinlananlar listesi / yorum taramasi icin)
@@ -789,7 +801,8 @@ def publish_pending(cfg):
         print("durum guncelleme hata:", e, flush=True)
     try:
         if cfg.get("token") and cfg.get("admin"):
-            _ig_satir = f"✓ {permalink}" if permalink else (f"✓ {mid}" if mid else "atlandı (kuru çalışma)")
+            _ig_satir = (f"hata ({_ig_hata[:120]})" if _ig_hata else
+                         (f"✓ {permalink}" if permalink else (f"✓ {mid}" if mid else "atlandı (kuru çalışma)")))
             send_message(cfg, cfg["admin"],
                          "Yayın özeti:\n"
                          f"• Instagram: {_ig_satir}\n"

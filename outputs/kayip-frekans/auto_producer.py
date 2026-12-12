@@ -44,6 +44,14 @@ def _ffmpeg_exe():
 
 FFMPEG_EXE = _ffmpeg_exe()
 
+# Instagram Reels kesin kabul standardi (render_episode.py ile ayni; container ERROR onlemi)
+REELS_ENCODE = {
+    "codec": "libx264", "profile": "main", "level": "4.0", "pix_fmt": "yuv420p",
+    "crf": "23", "preset": "veryfast",
+    "audio_codec": "aac", "sample_rate": "44100", "channels": "2", "audio_bitrate": "128k",
+    "movflags": "+faststart",
+}
+
 import sys
 
 try:
@@ -1653,8 +1661,11 @@ def main():
     if not args.sadece_kapak and not args.atla_render:
         sahne_kareleri_sagla(_senaryo_satirlari(), _cast, atla=args.sahne_atla)
         talking_head_kareleri_sagla(_senaryo_satirlari(), atla=args.talkhead_atla)
+        # Reels encode standardini alt surece de isaretle (render_episode varsayilani zaten ayni)
+        for _k, _v in REELS_ENCODE.items():
+            os.environ.setdefault("REELS_" + _k.upper(), _v)
         step([sys.executable, os.path.join(SRC, "render_episode.py"), "render", args.cikti],
-             "2/4 Render (1080x1920 @60fps)")
+             "2/4 Render (1080x1920, Reels main@4.0 crf23)")
 
     print("\n=== 3/4 Kapak (thumbnail) ===")
     src_frame = None

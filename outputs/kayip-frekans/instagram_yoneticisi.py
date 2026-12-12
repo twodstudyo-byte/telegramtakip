@@ -641,7 +641,14 @@ def _multipart_post(url, fields, file_path, file_field="file"):
 
 
 def _render_base_url():
-    return (os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    """Render public adresi: env varsa o, yoksa servis adindan onrender.com adresi."""
+    _u = (os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    if _u:
+        return _u
+    _ad = (os.environ.get("RENDER_SERVICE_NAME") or "").strip()
+    if _ad:
+        return f"https://{_ad}.onrender.com"
+    return "https://twodstudyo-vm.onrender.com"
 
 
 def _gh_repo_ve_token():
@@ -702,9 +709,20 @@ def gecici_https_yukle(dosya_yolu, dene=("selfhost", "0x0.st", "catbox")):
             if host == "selfhost":
                 _base = _render_base_url()
                 _ad = os.path.basename(dosya_yolu)
-                if _base and os.environ.get("RENDER") and os.path.exists(dosya_yolu):
-                    print(f"YUKLENDI (selfhost): {_base}/media/{_ad}")
-                    return f"{_base}/media/{_ad}"
+                if _base and os.path.exists(dosya_yolu):
+                    _url = f"{_base}/media/{_ad}"
+                    if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
+                        print(f"YUKLENDI (selfhost-Render): {_url}")
+                        return _url
+                    # Yerelden: Render ucu gercekten erisilebilir mi dogrula (degilse GitHub fallback)
+                    try:
+                        _req = urllib.request.Request(_url, headers={"Range": "bytes=0-0"})
+                        with urllib.request.urlopen(_req, timeout=15) as _r:
+                            if _r.status in (200, 206):
+                                print(f"YUKLENDI (selfhost-Render): {_url}")
+                                return _url
+                    except Exception:
+                        pass
                 _rt = _gh_repo_ve_token()
                 if _rt:
                     _url = _githuba_yukle(dosya_yolu, _rt[0], _rt[1])
@@ -756,15 +774,21 @@ def reels_yayinla(cfg, video_url, kapak_url, caption):
     if not cid:
         raise RuntimeError(f"Container olusmadi: {creation}")
     import time as _time
-    for _ in range(24):
-        st = graph_get(cfg, cid, {"fields": "status_code"})
+    # Meta buyuk Reels'leri yavas isler: 60 deneme x 10 sn = 10 dk tavan, gecici graph hatalari toleransli.
+    for _deneme in range(60):
+        try:
+            st = graph_get(cfg, cid, {"fields": "status_code"})
+        except Exception as _e:
+            print(f"  container {cid} durum sorgu hatasi ({_e}); tekrar deneniyor...")
+            _time.sleep(10)
+            continue
         code = st.get("status_code")
         print(f"  container {cid} durum: {code}")
         if code == "FINISHED":
             break
         if code == "ERROR":
             raise RuntimeError(f"Container hata: {st}")
-        _time.sleep(5)
+        _time.sleep(10)
     else:
         raise RuntimeError("Container zaman asimi (FINISHED olmadi)")
     pub = graph_post(cfg, f"{ig}/media_publish", {"creation_id": cid})

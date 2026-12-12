@@ -1278,8 +1278,11 @@ def main():
     out_mp4 = os.path.join(EP, sys.argv[2] if len(sys.argv) > 2 else "bolum-1-03-14-isimsiz-kutu.mp4")
     cmd = [FFMPEG_EXE, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
            "-r", str(FPS), "-i", "-", "-i", os.path.join(EP, "soundtrack.wav"),
-           "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
-           "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out_mp4]
+           # Instagram Reels kesin kabul standardi (container ERROR onlemi)
+           "-c:v", "libx264", "-profile:v", "main", "-level", "4.0", "-preset", "veryfast",
+           "-crf", "23", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+           "-shortest", "-movflags", "+faststart", out_mp4]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = int(TOTAL * FPS)
     for f in range(n):
