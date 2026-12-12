@@ -8,18 +8,20 @@
     "B": "Kapıyı kilitle ve saklan!"
   },
   "oylar": {
-    "A": 0,
+    "A": 1,
     "B": 0
   },
-  "toplam_yorum": 6,
+  "toplam_yorum": 8,
   "gecersiz_sayisi": 6,
   "kazanan": null,
-  "kullanici_oylari": {},
+  "kullanici_oylari": {
+    "ayas.cngz": "A"
+  },
   "bolum2_dallari": {
     "A": "Bölüm 2-A: Mert kutuyu açar. İçinden çıkan şey, 10 yıl sonraki Mert'in uyarısıdır... ama kapıdakiler artık içeri girmiştir.",
     "B": "Bölüm 2-B: Mert kapıyı kilitler ve saklanır. Kapı kolu iner, kilit zorlanır... içeriden bir ses fısıldar: Aç artık."
   },
-  "son_islem": "karakter_profili_uretildi",
+  "son_islem": "comment_ids_isaretlendi",
   "published_media_ids": [
     "18143061613652559",
     "18656534188011238",
@@ -28,6 +30,8 @@
   ],
   "islenen_comment_ids": [
     "17958790110280228",
+    "17986864692128910",
+    "18036097106682087",
     "18077064782494876",
     "18112083107194691",
     "18130381057807040",
@@ -103,7 +107,7 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:34:29",
+  "son_guncelleme": "2026-12-12T06:03:23",
   "karakter_profili": {
     "ana_karakter": {
       "isim": "Kerem",
