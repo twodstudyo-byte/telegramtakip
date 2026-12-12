@@ -51,6 +51,18 @@ def _ffmpeg():
     return shutil.which("ffmpeg") or "ffmpeg"
 
 
+def _temiz_baslik(baslik):
+    """Basliktan teknik eki sondajlari temizler: (Yeni Kurgu), (Test), v2 vb. asla baslikta kalmaz."""
+    t = str(baslik or "").strip()
+    for _ in range(3):
+        t2 = re.sub(r"\s*[\(\[]\s*(yeni kurgu|test|deneme|teknik|revize|final|v\d+)[^)\]]*[\)\]]\s*$",
+                    "", t, flags=re.IGNORECASE).strip().rstrip("|-–—").strip()
+        if t2 == t:
+            break
+        t = t2
+    return t
+
+
 def slugify(metin):
     t = str(metin or "belgesel").replace("İ", "i").replace("I", "ı").lower()
     for a, b in (("ş", "s"), ("ğ", "g"), ("ü", "u"), ("ö", "o"), ("ç", "c"), ("ı", "i"), ("İ", "i")):
@@ -92,17 +104,25 @@ def _uzunluk_duzelt(senaryo, konu):
     return senaryo
 
 
-def senaryo_yedek(konu, aci=""):
-    """LLM yoksa deterministik 6 bolumlu belgesel metni (konuya ozgu giris/final)."""
-    baslik = konu
-    bolum_basliklari = [
-        f"Giriş: {konu} Neden Şimdi Gündemde?",
-        "Her Şey Nasıl Başladı?",
-        "Perde Arkası: Bilinmeyenler ve Kanıtlar",
-        "Uzmanlar Ne Söylüyor?",
-        "Türkiye İçin Ne İfade Ediyor?",
-        "Sonuç ve Gelecek: Sırada Ne Var?",
+def _dinamik_bolum_basliklari(konu):
+    """Konuya birebir bagli 6 bolum basligi (sabit sablon yok)."""
+    kav = _anahtar_kavramlar(konu, 4)
+    k1 = kav[0] if kav else str(konu).split()[0]
+    k2 = kav[1] if len(kav) > 1 else k1
+    return [
+        f"{konu} Merakı: Bilinmeyene Açılan Kapı",
+        f"{k1} Hikâyesi Nasıl Başladı?",
+        f"Perde Arkası: {k2} Kanıtları ve {k1}",
+        f"Uzmanlar {k1} Hakkında Ne Diyor?",
+        f"{k1} Hayatımızı Nasıl Etkileyecek?",
+        f"{konu}: Sırada Ne Var?",
     ]
+
+
+def senaryo_yedek(konu, aci=""):
+    """LLM yoksa deterministik 6 bolumlu belgesel metni (konuya ozgu basliklar/giris/final)."""
+    baslik = konu
+    bolum_basliklari = _dinamik_bolum_basliklari(konu)
     govde = [
         f"Bugün gündeme oturan konu {konu}. İlk bakışta sıradan bir haber gibi görünse de arkasında çok daha derin bir hikâye yatıyor. Bu bölümde {aci or 'bu konunun bilinmeyen yönlerini'} birlikte inceleyeceğiz.",
         "Her büyük gelişmenin bir başlangıcı vardır. Bu hikâyenin kökleri, yıllar öncesine dayanan bir dizi olaya ve gözden kaçan ayrıntılara uzanıyor. O günleri anlamadan bugünü kavramak mümkün değil.",
@@ -134,6 +154,9 @@ def llm_senaryo(konu, aci, env):
         "8 dakikayı aşan yatay belgesel için Türkçe anlatım senaryosu yaz. Konu: "
         f"{konu}. Açı: {aci or 'derin merak uyandıran, kanıt odaklı anlatım'}. "
         "Sadece JSON döndür: {\"baslik\":\"...\",\"bolumler\":[{\"baslik\":\"...\",\"metin\":\"...\"}]}. "
+        "KRİTİK: 6 bölüm başlığının TAMAMINI doğrudan bu konuya ve bölüm içeriğine özel, birbirinden "
+        "farklı merak uyandıran başlıklar olarak yaz; sabit/genel şablon başlık (ör. 'Türkiye İçin Ne "
+        "İfade Ediyor?') KESİNLİKLE kullanma. "
         "Tam 6 bölüm olsun; her bölüm metni yaklaşık 1200 karakter (toplam 7000-8500 karakter). "
         "Akıcı, sürükleyici, tekrar olmayan anlatım; siyaset yok, sansasyon yok."
     )
@@ -194,6 +217,19 @@ def senaryo_uret(konu, aci="", env=None, llm_fn=None):
     if not s or len(s.get("bolumler") or []) != 6:
         print("Senaryo: LLM zinciri yetersiz, deterministik yedege dusuluyor.", flush=True)
         s = senaryo_yedek(konu, aci)
+    # Baslik kilidi: sabit/sablon veya tekrarli basliklar konuya ozgu basliklarla degisir.
+    _sabit = ("türkiye için ne ifade ediyor", "her şey nasıl başladı", "perde arkası: bilinmeyenler",
+              "sonuç ve gelecek", "uzmanlar ne söylüyor")
+    _dinamik = _dinamik_bolum_basliklari(konu)
+    _gorulen = set()
+    for _i, _b in enumerate(s.get("bolumler") or []):
+        _bt = str(_b.get("baslik") or "").strip()
+        _bt_norm = _bt.replace("İ", "i").replace("I", "ı").lower()  # Turkce I/İ tuzagi
+        if (not _bt or _bt_norm in _gorulen or any(x in _bt_norm for x in _sabit)) and _i < len(_dinamik):
+            _b["baslik"] = _dinamik[_i]
+            _bt = _b["baslik"]
+            _bt_norm = _bt.replace("İ", "i").replace("I", "ı").lower()
+        _gorulen.add(_bt_norm)
     return s
 
 
@@ -582,24 +618,88 @@ def kapak_uret(baslik, prompt, cikti, env):
 
 
 # ---------------- kurgu ----------------
-def _kare_temel(buyuk_img, t_rel, dur):
-    """Yavas belgesel kamerasi: genis plandan yavas push-in + yatay pan."""
+_KAMERA_TURLERI = ["zoom_in", "pan_right", "zoom_out", "pan_down", "zoom_in", "pan_left", "pan_up", "zoom_out"]
+
+
+def _kamera_turu(sahne_idx):
+    return _KAMERA_TURLERI[int(sahne_idx) % len(_KAMERA_TURLERI)]
+
+
+def _ease_in_out(u):
+    u = min(1.0, max(0.0, float(u)))
+    return u * u * (3 - 2 * u)
+
+
+def _kare_temel(buyuk_img, t_rel, dur, hareket="zoom_in"):
+    """2.5D sinematik kamera: ease-in-out zoom/pan (hareket turune gore)."""
     from PIL import Image
     bw, bh = buyuk_img.size
-    u = min(1.0, max(0.0, t_rel / max(dur, 0.01)))
-    zoom = 0.88 + 0.2 * u
-    ww, hh = int(1920 / zoom * 1.11), int(1080 / zoom * 1.11)
+    u = _ease_in_out(t_rel / max(dur, 0.01))
+    # zoom katsayisi kaynaga gore: 1.0 = tam kare pencere; pencere = boyut / katsayi
+    if hareket == "zoom_out":
+        zoom = 1.18 - 0.26 * u
+        cx_o, cy_o = 0.5, 0.5
+    elif hareket == "pan_left":
+        zoom, cx_o, cy_o = 1.08, 0.72 - 0.44 * u, 0.5
+    elif hareket == "pan_right":
+        zoom, cx_o, cy_o = 1.08, 0.28 + 0.44 * u, 0.5
+    elif hareket == "pan_up":
+        zoom, cx_o, cy_o = 1.08, 0.5, 0.72 - 0.44 * u
+    elif hareket == "pan_down":
+        zoom, cx_o, cy_o = 1.08, 0.5, 0.28 + 0.44 * u
+    else:  # zoom_in (varsayilan)
+        zoom = 0.92 + 0.26 * u
+        cx_o, cy_o = 0.5 + 0.06 * (u - 0.5), 0.5
+    ww, hh = int(bw / zoom), int(bh / zoom)
     ww, hh = min(ww, bw), min(hh, bh)
-    x0 = int((bw - ww) * (0.5 + 0.18 * (u - 0.5)))
-    y0 = int((bh - hh) * 0.5)
+    x0 = int((bw - ww) * cx_o)
+    y0 = int((bh - hh) * cy_o)
     x0 = max(0, min(bw - ww, x0))
     y0 = max(0, min(bh - hh, y0))
     return buyuk_img.crop((x0, y0, x0 + ww, y0 + hh)).resize((1920, 1080), Image.LANCZOS).convert("RGBA")
 
 
-def _kare_ciz(buyuk_img, t_rel, dur, bolum_kart=None, altbant=None):
+_VINYET_ONBELLEK = {}
+
+
+def _vinyet_katmani(seviye):
+    """Atmosferik vinyet katmani (seviye: 0-100); onbellekli."""
+    if seviye in _VINYET_ONBELLEK:
+        return _VINYET_ONBELLEK[seviye]
     from PIL import Image, ImageDraw
-    kare = _kare_temel(buyuk_img, t_rel, dur)
+    img = Image.new("RGBA", (1920, 1080), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    adim = 24
+    for y in range(0, 1080, adim):
+        for x in range(0, 1920, adim):
+            dx = (x - 960) / 960
+            dy = (y - 540) / 540
+            dist = min(1.0, (dx * dx + dy * dy) ** 0.5)
+            if dist > 0.55:
+                a = int(seviye * ((dist - 0.55) / 0.45) ** 1.6)
+                d.rectangle([x, y, x + adim, y + adim], fill=(0, 0, 0, a))
+    _VINYET_ONBELLEK[seviye] = img
+    return img
+
+
+def _vinyet_nefesi(kare, t):
+    """Hafif vinyet nefesi: karanlik kenarlar zamanla yumusakca nefes alir."""
+    seviye = int(105 + 35 * math.sin(t * 0.45))
+    return kare.copy(), seviye
+
+
+_GECIS_TURLERI = ["fade", "fadeblack", "dissolve", "smoothleft"]
+
+
+def _gecis_turu(sahne_idx):
+    return _GECIS_TURLERI[max(0, int(sahne_idx) - 1) % len(_GECIS_TURLERI)] if sahne_idx else "fade"
+
+
+def _kare_ciz(buyuk_img, t_rel, dur, bolum_kart=None, altbant=None, hareket="zoom_in", t=0.0):
+    from PIL import Image, ImageDraw
+    kare = _kare_temel(buyuk_img, t_rel, dur, hareket)
+    _yenilmeyen, _seviye = _vinyet_nefesi(kare, t)
+    kare.alpha_composite(_vinyet_katmani(_seviye))
     d = ImageDraw.Draw(kare, "RGBA")
     if bolum_kart:
         # bolum baslik karti (ilk ~2,8 sn): koyu panel + buyuk baslik
@@ -651,12 +751,31 @@ def video_renderle(sahneeler, bolum_baslangiclar, bolum_basliklari, mix_wav, cik
             kart = {"bolum": f"BÖLÜM {bi + 1}", "baslik": bolum_basliklari[bi]}
         if abs(a - bolum_bas) < 0.05 and 2.8 <= rel < 7.0:
             altbant = {"baslik": bolum_basliklari[bi], "alt": "TWOD STUDYO · ÖZEL DOSYA"}
-        kare = _kare_ciz(buyukler[idx], rel, dur, kart, altbant)
-        if rel < 0.5 and idx > 0:
-            onceki = _kare_temel(buyukler[idx - 1], max(sahneeler[idx - 1][2] - sahneeler[idx - 1][1] - 0.01, 0),
-                                 max(sahneeler[idx - 1][2] - sahneeler[idx - 1][1], 0.01))
-            alpha = min(1.0, rel / 0.5)
-            kare = Image.blend(onceki, kare, alpha)
+        kare = _kare_ciz(buyukler[idx], rel, dur, kart, altbant, hareket=_kamera_turu(idx), t=t)
+        if rel < 0.6 and idx > 0:
+            _onceki_dur = max(sahneeler[idx - 1][2] - sahneeler[idx - 1][1], 0.01)
+            onceki = _kare_temel(buyukler[idx - 1], max(_onceki_dur - 0.01, 0), _onceki_dur,
+                                 _kamera_turu(idx - 1))
+            _u = _ease_in_out(rel / 0.6)
+            _tur = _gecis_turu(idx)
+            if _tur == "fadeblack":
+                siyah = Image.new("RGBA", kare.size, (0, 0, 0, 255))
+                kare = Image.blend(onceki, siyah, min(1.0, _u * 2)) if _u < 0.5 else Image.blend(siyah, kare, (_u - 0.5) * 2)
+            elif _tur == "smoothleft":
+                def _kaydir(img, dx):
+                    yeni = Image.new("RGBA", img.size, (0, 0, 0, 255))
+                    yeni.paste(img, (int(dx), 0))
+                    return yeni
+                onceki_k = _kaydir(onceki, -_u * 240)
+                aktif_k = _kaydir(kare, (1 - _u) * 240)
+                kare = Image.blend(onceki_k, aktif_k, _u)
+            elif _tur == "dissolve":
+                hafif = onceki.filter(__import__("PIL.ImageFilter", fromlist=["GaussianBlur"]).GaussianBlur(6))
+                kare = Image.blend(hafif, kare, _u)
+            else:  # fade: blend + hafif parlaklik nefesi
+                kare = Image.blend(onceki, kare, _u)
+                _par = 1.0 - 0.12 * math.sin(math.pi * _u)
+                kare = kare.point(lambda v: max(0, min(255, int(v * _par))))
         proc.stdin.write(kare.convert("RGB").tobytes())
         if f % 900 == 0:
             print(f"belgesel render kare {f}/{n} t={t:.0f}sn", flush=True)
@@ -665,25 +784,143 @@ def video_renderle(sahneeler, bolum_baslangiclar, bolum_basliklari, mix_wav, cik
     return cikti_mp4
 
 
-def aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar):
-    """Profesyonel YouTube aciklamasi: 2 paragraf ozet + chapters + abone cagrisi."""
-    par1 = (f"{baslik} — {konu} üzerine nefes kesen bir yolculuk. "
-            "Bu belgeselde, gündemin yüzeyinde görünenin çok ötesine iniyor; kanıtların, "
-            "uzmanların ve sahadaki izlerin peşine düşerek hikâyenin perde arkasını aralıyoruz.")
-    par2 = ("Her bölümde yeni bir katman açılıyor: başlangıcın kökleri, çelişkili açıklamalar, "
-            "Türkiye için sonuçları ve geleceğe dair sorular. Son dakikaya kadar merakınızı "
-            "canlı tutacak sürükleyici bir anlatım sizleri bekliyor.")
-    satirlar = [par1, "", par2, "", "Bölümler:", ""]
+def aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=None):
+    """Profesyonel YouTube aciklamasi: 3 paragraf ozet + chapters + soru + hashtagler."""
+    if seo and len(seo.get("paragraflar") or []) >= 3:
+        paragraflar = [str(p).strip() for p in seo["paragraflar"][:3]]
+    else:
+        paragraflar = [
+            (f"{baslik} — {konu} üzerine nefes kesen bir yolculuk. "
+             "Bu belgeselde, gündemin yüzeyinde görünenin çok ötesine iniyor; kanıtların, "
+             "uzmanların ve sahadaki izlerin peşine düşerek hikâyenin perde arkasını aralıyoruz."),
+            ("Her bölümde yeni bir katman açılıyor: başlangıcın kökleri, çelişkili açıklamalar, "
+             "Türkiye için sonuçları ve geleceğe dair sorular. Son dakikaya kadar merakınızı "
+             "canlı tutacak sürükleyici bir anlatım sizleri bekliyor."),
+            (f"Konunun uzmanları ve sahadan gelen izler bir araya geldiğinde ortaya çıkan tablo, "
+             f"{konu} hakkında bildiklerimizi yeniden düşünmeye davet ediyor. "
+             "Final bölümünde ise geleceğe dair en kritik sorulara yanıt aranıyor."),
+        ]
+    if seo and str(seo.get("soru") or "").strip():
+        paragraflar[2] = paragraflar[2] + f" {str(seo['soru']).strip()}"
+    satirlar = [paragraflar[0], "", paragraflar[1], "", paragraflar[2], "", "Bölümler:", ""]
     for i, (b, bas) in enumerate(zip(bolum_basliklari, baslangiclar), 1):
         dk = int(bas // 60)
         sn = int(bas % 60)
         satirlar.append(f"{dk:02d}:{sn:02d} Bölüm {i}: {b}")
+    hashtagler = ((seo or {}).get("hashtagler") or []) if seo else []
+    if not hashtagler:
+        hashtagler = ["#belgesel", "#turkiye", "#bilim", "#tarih", "#kesif", "#gizem", "#merak", "#arastirma"]
     satirlar += ["",
                  "TwoD Studyo'ya abone olun; her hafta bilim, tarih ve gizem dolu "
                  "belgesellerle karşınızda olalım. Düşüncelerinizi yorumlara yazmayı unutmayın!",
                  "",
-                 "#belgesel #turkiye #bilim #tarih #kesif #gizem"]
+                 " ".join(str(h) if str(h).startswith("#") else f"#{str(h).replace(' ', '')}" for h in hashtagler)]
     return "\n".join(satirlar)
+
+
+def seo_paketi_uret(baslik, konu, bolum_basliklari, env=None, llm_fn=None):
+    """LLM ile 3 paragraf ozet + yorum sorusu + 8-10 hashtag + 15 SEO etiketi paketi."""
+    env = env or ig.load_env()
+    if llm_fn is None:
+        def llm_fn():
+            import requests as _rq
+            prompt = (
+                f"'{baslik}' ({konu}) belgeseli için YouTube SEO paketi üret. Bölümler: "
+                f"{'; '.join(bolum_basliklari or [])}. Sadece JSON döndür: "
+                '{"paragraflar":["","",""],"soru":"izleyiciyi yoruma davet eden tek soru",'
+                '"hashtagler":["#.."],"etiketler":[".."]}. '
+                "Paragraflar sürükleyici ve özgün olsun, kopyala-yapıştır yok. "
+                "3 paragraf, 8-10 Türkçe hashtag, 15-20 etiket (#Shorts yasak).")
+            key = (env.get("GEMINI_API_KEY") or "").strip()
+            if key:
+                try:
+                    r = _rq.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+                                 headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+                                 json={"contents": [{"parts": [{"text": prompt}]}],
+                                       "generationConfig": {"maxOutputTokens": 1500, "temperature": 0.8}}, timeout=180)
+                    r.raise_for_status()
+                    t = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    s, e = t.find("{"), t.rfind("}")
+                    return json.loads(t[s:e + 1])
+                except Exception as ex:
+                    print(f"  [seo-paket] Gemini atlandi: {ex}", flush=True)
+            key = (env.get("GROQ_API_KEY") or "").strip()
+            if key:
+                for model in (env.get("GROQ_MODEL") or "llama-3.3-70b-versatile", "llama-3.1-8b-instant"):
+                    try:
+                        r = _rq.post("https://api.groq.com/openai/v1/chat/completions",
+                                     headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                     json={"model": model, "messages": [{"role": "user", "content": prompt}],
+                                           "temperature": 0.8, "max_tokens": 1500}, timeout=180)
+                        r.raise_for_status()
+                        t = r.json()["choices"][0]["message"]["content"]
+                        s, e = t.find("{"), t.rfind("}")
+                        return json.loads(t[s:e + 1])
+                    except Exception as ex:
+                        print(f"  [seo-paket] Groq/{model} atlandi: {ex}", flush=True)
+            key = (env.get("CEREBRAS_API_KEY") or "").strip()
+            if key:
+                try:
+                    r = _rq.post("https://api.cerebras.ai/v1/chat/completions",
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                                 json={"model": "llama-3.3-70b",
+                                       "messages": [{"role": "user", "content": prompt}],
+                                       "temperature": 0.8, "max_tokens": 1500}, timeout=180)
+                    r.raise_for_status()
+                    t = r.json()["choices"][0]["message"]["content"]
+                    s, e = t.find("{"), t.rfind("}")
+                    return json.loads(t[s:e + 1])
+                except Exception as ex:
+                    print(f"  [seo-paket] Cerebras atlandi: {ex}", flush=True)
+            return {}
+    try:
+        ham = llm_fn() or {}
+    except Exception:
+        ham = {}
+    paragraflar = [str(p).strip() for p in (ham.get("paragraflar") or []) if str(p).strip()]
+    if len(paragraflar) < 3:
+        paragraflar = [
+            (f"{baslik} — {konu} üzerine hazırladığımız bu özel dosyada, gündemin yüzeyinde "
+             f"görünenin çok ötesine iniyoruz. {'; '.join(bolum_basliklari or [])} başlıkları "
+             "altında hikâyenin katmanlarını tek tek açıyoruz."),
+            ("Kanıtlar, uzman görüşleri ve sahadan gelen izler bir araya geldiğinde tablo "
+             "giderek netleşiyor. Bazı sorular hâlâ cevapsız kalsa da ortaya çıkan resim, "
+             "konunun neden bu kadar çok konuşulduğunu açıkça gösteriyor."),
+            (f"Finalde {konu} hakkında bildiklerimizi yeniden düşünmeye davet eden bir "
+             "değerlendirme yapıyoruz. Siz de teorinizi yorumlarda paylaşın; bir sonraki "
+             "bölümde en güçlü teoriyi birlikte inceleyelim."),
+        ]
+    soru = str(ham.get("soru") or "").strip() or f"Sizce {konu} hakkında en şaşırtıcı gerçek ne?"
+    hashtagler, gorulen = [], set()
+    for h in (ham.get("hashtagler") or []):
+        hx = "#" + str(h).strip().lstrip("#").replace(" ", "")
+        if hx.lower() != "#shorts" and hx.lower() not in gorulen:
+            gorulen.add(hx.lower())
+            hashtagler.append(hx)
+    if len(hashtagler) < 8:
+        for h in _anahtar_kavramlar(konu, 8):
+            hx = "#" + h.replace(" ", "").lower()
+            if hx not in gorulen:
+                gorulen.add(hx)
+                hashtagler.append(hx)
+        for hx in ("#belgesel", "#turkiye", "#bilim", "#tarih", "#kesif", "#gizem", "#merak", "#arastirma", "#psikoloji", "#uzay"):
+            if hx not in gorulen:
+                gorulen.add(hx)
+                hashtagler.append(hx)
+            if len(hashtagler) >= 10:
+                break
+    hashtagler = hashtagler[:10]
+    etiketler = [str(t).strip().lstrip("#") for t in (ham.get("etiketler") or [])
+                 if str(t).strip() and str(t).strip().lower() != "shorts"]
+    if len(etiketler) < 15:
+        ek = seo_etiketleri_uret(baslik, konu, env, llm_fn=(lambda: []))
+        for t in ek:
+            if t.lower() not in {x.lower() for x in etiketler}:
+                etiketler.append(t)
+            if len(etiketler) >= 18:
+                break
+    return {"paragraflar": paragraflar[:3], "soru": soru,
+            "hashtagler": hashtagler, "etiketler": etiketler[:20]}
 
 
 def seo_etiketleri_uret(baslik, konu, env=None, llm_fn=None):
@@ -797,7 +1034,7 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
         senaryo = senaryo_yedek(konu, aci)
     else:
         senaryo = senaryo_uret(konu, aci, env)
-    baslik = senaryo.get("baslik") or konu
+    baslik = _temiz_baslik(senaryo.get("baslik") or konu)
     slug = slugify(baslik)
     klasor = os.path.join(HERE, "assets", "belgesel", slug)
     os.makedirs(klasor, exist_ok=True)
@@ -847,14 +1084,15 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
     mp4 = os.path.join(klasor, "belgesel.mp4")
     bolum_basliklari = [b.get("baslik") or "" for b in senaryo.get("bolumler") or []]
     video_renderle(sahneeler, baslangiclar, bolum_basliklari, mix_wav, mp4)
-    aciklama = aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar)
+    seo = seo_paketi_uret(baslik, konu, bolum_basliklari, env)
+    aciklama = aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=seo)
     sonuc_detay = {**plan, "mp4": mp4, "kapak": kapak, "aciklama": aciklama,
                    "sure_sn": round(toplam_sn, 1), "bolum_baslangiclar": [round(x, 1) for x in baslangiclar]}
     if yukle:
         sys.path.insert(0, HERE)
         import youtube_yukleyici as yt
         sonuc_detay["yayin"] = yt.yukle_uzun(mp4, baslik, aciklama,
-                                             etiketler=seo_etiketleri_uret(baslik, konu, env),
+                                             etiketler=seo.get("etiketler") or seo_etiketleri_uret(baslik, konu, env),
                                              thumbnail_path=kapak)
         if (sonuc_detay["yayin"] or {}).get("durum") == "yuklendi":
             sonuc_detay["telegram_bildirimi"] = _telegram_bildir(

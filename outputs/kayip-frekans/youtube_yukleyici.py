@@ -137,6 +137,7 @@ def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public", 
     (bolum_no <= son_yayinlanan_bolum) veya ayni baslik/bolum son 24 saatte
     yuklenmisse API'ye hic istek atmadan {"durum": "kilitli"} doner.
     """
+    baslik = _temiz_baslik(baslik)
     _kilit = _kilit_kontrol(video_path, baslik, aciklama, bolum_no)
     if _kilit:
         print(f"Zaten yayinlandi - kilitli: {_kilit['neden']}", flush=True)
@@ -187,6 +188,18 @@ def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public", 
         return {"durum": "yuklendi", "video_id": vid, "url": f"https://youtu.be/{vid}" if vid else ""}
     except Exception as e:
         return {"durum": "hata", "hata": f"{type(e).__name__}: {str(e)[:300]}"}
+
+
+def _temiz_baslik(baslik):
+    """Basliktan teknik eki sondajlarini temizler: (Yeni Kurgu)/(Test)/v2 vb. kalmaz."""
+    t = str(baslik or "").strip()
+    for _ in range(3):
+        t2 = re.sub(r"\s*[\(\[]\s*(yeni kurgu|test|deneme|teknik|revize|final|v\d+)[^)\]]*[\)\]]\s*$",
+                    "", t, flags=re.IGNORECASE).strip().rstrip("|-–—").strip()
+        if t2 == t:
+            break
+        t = t2
+    return t
 
 
 def _slug(metin):
@@ -260,6 +273,7 @@ def yukle_uzun(video_path, baslik, aciklama="", etiketler=None, thumbnail_path=N
     belgesel slug / tam baslik eslesmesi kontrol edilir.
     Donus: {"durum": "yuklendi"|"atlandi"|"hata"|"kilitli", ...} (raise etmez).
     """
+    baslik = _temiz_baslik(baslik)
     _kilit = _belgesel_kilit_kontrol(baslik)
     if _kilit:
         print(f"Zaten yayinlandi - kilitli: {_kilit['neden']}", flush=True)
