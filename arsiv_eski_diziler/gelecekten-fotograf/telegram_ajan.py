@@ -435,6 +435,10 @@ def _openai_compat_turn(cfg, user_text, key, primary, candidates, url, label):
             return "Ajan dongusu sinirina ulasti; isteklerin bir kismini yaptim, detay icin logsuz tekrar yazar misin?"
         except Exception as e:
             last_err = e
+            if _err_code(e) in (401, 402):
+                # Bakiye/anahtar reddi: diger modelleri de denemeden saglayiciyi atla (zincir sonraki saglayiciya gecer)
+                print(f"{label} HTTP {_err_code(e)} (yetersiz bakiye/anahtar); tekrar denemeden sonraki saglayiciya geciliyor...", flush=True)
+                break
             continue
     raise RuntimeError(f"{label} basarisiz: {last_err}")
 
@@ -644,9 +648,10 @@ def _gemini_models(key):
 
 
 def llm_turn_openrouter(cfg, user_text):
-    """3. sira yedek: OpenRouter ucretsiz modeller; 400 donerse tools'suz metin olarak tekrar dener."""
+    """Son sira yedek: OpenRouter ucretsiz modeller; 400 donerse tools'suz metin olarak tekrar dener."""
     key = (cfg.get("openrouter") or "").strip()
-    models = ["nvidia/nemotron-3-super-120b-a12b:free", "qwen/qwen3-coder:free", "openrouter/free"]
+    models = ["meta-llama/llama-3.3-70b-instruct:free", "openrouter/auto",
+              "nvidia/nemotron-3-super-120b-a12b:free", "qwen/qwen3-coder:free", "openrouter/free"]
     last_err = None
     for model in models:
         messages = [{"role": "system", "content": SYSTEM_PROMPT},
@@ -706,8 +711,8 @@ def llm_turn_gemini(cfg, user_text):
     key = os.getenv("GEMINI_API_KEY", "").strip() or (cfg.get("gemini") or "").strip()
     client = genai.Client(api_key=key)
     _preferred = cfg.get("gemini_model") or "gemini-2.5-flash-lite"
-    _models = list(dict.fromkeys([_preferred, "gemini-2.5-flash-lite", "gemini-2.5-flash"]
-                                   + _gemini_models(key)[:3] + ["gemma-4-31b-it"]))[:6]
+    _models = list(dict.fromkeys([_preferred, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
+                                   + _gemini_models(key)[:3] + ["gemma-4-31b-it"]))[:7]
     _decls = []
     for _t in TOOL_SCHEMAS:
         _f = _t["function"]
@@ -716,35 +721,41 @@ def llm_turn_gemini(cfg, user_text):
             name=_f["name"], description=_f["description"], parameters=_params))
     last_err = None
     for model in _models:
-        try:
-            contents = [types.Content(role="user", parts=[types.Part(text=user_text)])]
-            for _ in range(15):  # max_steps
-                resp = client.models.generate_content(
-                    model=model, contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=SYSTEM_PROMPT,
-                        tools=[types.Tool(function_declarations=_decls)],
-                        temperature=0.4, max_output_tokens=4096))
-                calls = resp.function_calls or []
-                if not calls:
-                    return resp.text or "Tamam."
-                contents.append(resp.candidates[0].content)
-                for call in calls:
-                    try:
-                        args = dict(call.args or {})
-                    except Exception:
-                        args = {}
-                    try:
-                        result = TOOL_EXEC[call.name](args)
-                    except Exception as ex:
-                        result = f"HATA: {ex}"
-                    contents.append(types.Content(role="user", parts=[
-                        types.Part.from_function_response(
-                            name=call.name, response={"result": str(result)[:12000]})]))
-            return "Ajan dongusu sinirina ulasti (15 adim)."
-        except Exception as e:
-            last_err = e
-            continue
+        for _deneme in range(2):  # 503 (yuksek talep) durumunda ayni modele 2,5 sn sonra 1 tekrar
+            try:
+                contents = [types.Content(role="user", parts=[types.Part(text=user_text)])]
+                for _ in range(15):  # max_steps
+                    resp = client.models.generate_content(
+                        model=model, contents=contents,
+                        config=types.GenerateContentConfig(
+                            system_instruction=SYSTEM_PROMPT,
+                            tools=[types.Tool(function_declarations=_decls)],
+                            temperature=0.4, max_output_tokens=4096))
+                    calls = resp.function_calls or []
+                    if not calls:
+                        return resp.text or "Tamam."
+                    contents.append(resp.candidates[0].content)
+                    for call in calls:
+                        try:
+                            args = dict(call.args or {})
+                        except Exception:
+                            args = {}
+                        try:
+                            result = TOOL_EXEC[call.name](args)
+                        except Exception as ex:
+                            result = f"HATA: {ex}"
+                        contents.append(types.Content(role="user", parts=[
+                            types.Part.from_function_response(
+                                name=call.name, response={"result": str(result)[:12000]})]))
+                return "Ajan dongusu sinirina ulasti (15 adim)."
+            except Exception as e:
+                last_err = e
+                if _deneme == 0 and (_err_code(e) == 503 or "503" in str(e)
+                                     or "high demand" in str(e).lower() or "unavailable" in str(e).lower()):
+                    print(f"Gemini {model} 503 (yuksek talep); 2.5 sn sonra 1 kez tekrar deneniyor...", flush=True)
+                    time.sleep(2.5)
+                    continue
+                break
     raise last_err or RuntimeError("Gemini tum modeller basarisiz")
 
 
@@ -841,7 +852,27 @@ def comment_loop():
 
 # ---------------- ana dongu ----------------
 APPROVE_WORDS = ("onayla", "onaylıyorum", "onayliyorum", "yayınla", "yayinla",
-                 "paylaş", "paylas", "tamam", "oldu", "gpu", "ok", "approve")
+                 "paylaş", "paylas", "tamam", "oldu", "gpu", "ok", "approve", "evet")
+
+
+def _hizli_komut(text):
+    """Kisa onay/red komutuysa ('onay'|'iptal'|'degistir') don, LLM'e hic gondermeden islensin.
+
+    Yalnizca en fazla 4 kelimelik net komutlar bypass edilir; uzun cumleler normal
+    AI akisina gider (baglam kaybi yok). Red her zaman onaydan once degerlendirilir.
+    """
+    low = re.sub(r"[^\wçÇğĞıİöÖşŞüÜ ]+", " ", str(text or "").lower().strip())
+    words = low.split()
+    if not words or len(words) > 4:
+        return None
+    joined = " ".join(words)
+    if any(w in words for w in ("iptal", "reddet", "vazgeç", "vazgec", "hayır", "hayir")):
+        return "iptal"
+    if "değiştir" in joined or "degistir" in joined:
+        return "degistir"
+    if any(w in words for w in APPROVE_WORDS):
+        return "onay"
+    return None
 
 
 def main():
@@ -875,10 +906,29 @@ def main():
             low = text.lower()
             pend = load_pending().get("pending")
             try:
-                if pend and any(w in low for w in APPROVE_WORDS) and len(text) <= 30:
-                    mid, link = publish_pending(cfg)
+                # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
+                _komut = _hizli_komut(text)
+                if _komut == "onay":
+                    if not pend:
+                        send_message(cfg, chat_id,
+                                     "Onaylanacak bekleyen video yok. Yeni bölüm üretilince buradan göndereceğim.")
+                    else:
+                        mid, link = publish_pending(cfg)
+                        send_message(cfg, chat_id,
+                                     f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
+                    continue
+                if _komut == "iptal":
+                    if pend:
+                        _st = load_pending()
+                        _st.pop("pending", None)
+                        save_pending(_st)
+                        send_message(cfg, chat_id, "Tamam, bekleyen video iptal edildi. Yeni bölümde görüşmek üzere!")
+                    else:
+                        send_message(cfg, chat_id, "İptal edilecek bekleyen video yok.")
+                    continue
+                if _komut == "degistir":
                     send_message(cfg, chat_id,
-                                 f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
+                                 "Tabii, neyi değiştireyim? Düzeltme notunu yaz, bekleyen video dursun, hemen düzenleyeyim.")
                     continue
                 answer = llm_turn(cfg, text)
                 send_message(cfg, chat_id, answer)
