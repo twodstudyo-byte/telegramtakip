@@ -1173,22 +1173,46 @@ APPROVE_WORDS = ("onayla", "onaylıyorum", "onayliyorum", "yayınla", "yayinla",
                  "paylaş", "paylas", "tamam", "oldu", "gpu", "ok", "approve", "evet")
 
 
-def _hizli_komut(text):
-    """Kisa onay/red komutuysa ('onay'|'iptal'|'degistir') don, LLM'e hic gondermeden islensin.
+def _tr_norm(s):
+    """Turkce-karakter duyarsiz normalizasyon: I/İ/ı -> i, ş/ğ/ü/ö/ç -> s/g/u/o/c.
 
-    Yalnizca en fazla 4 kelimelik net komutlar bypass edilir; uzun cumleler normal
-    AI akisina gider (baglam kaybi yok). Red her zaman onaydan once degerlendirilir.
+    Boylece "ONAYLIYORUM", "onaylıyorum" ve "onayliyorum" ayni bicime gelir.
     """
-    low = re.sub(r"[^\wçÇğĞıİöÖşŞüÜ ]+", " ", str(text or "").lower().strip())
-    words = low.split()
-    if not words or len(words) > 4:
+    t = str(s or "").replace("İ", "i").replace("I", "i").replace("ı", "i")
+    t = t.lower().replace("i̇", "i")
+    t = t.translate(str.maketrans({"ş": "s", "ğ": "g", "ü": "u", "ö": "o", "ç": "c",
+                                    "â": "a", "î": "i", "û": "u"}))
+    return re.sub(r"[^a-z0-9 ]+", " ", t).strip()
+
+
+# Normalize edilmis metinde alt-dizge (substring) olarak aranacak onay anahtarlari.
+_ONAY_ANAHTARLARI = ("onay", "onayliyorum", "yayinla", "evet", "tamam")
+# Eski tam-kelime onaylari (bunlar alt-dizge olarak her metinde aranmaz; or. "ok").
+_ESKI_ONAY_KELIMELERI = ("paylas", "oldu", "gpu", "ok", "approve")
+
+
+def _hizli_komut(text):
+    """Net onay/red komutuysa ('onay'|'iptal'|'degistir') don; LLM'e hic gonderilmez.
+
+    Mesaj normalize (Turkce ı/i duyarsiz) bicimde onay anahtarlarindan birini
+    ICERIYORSA kelime sayisina bakilmaksizin dogrudan hizli onay tetiklenir:
+    "onay", "onayliyorum", "yayinla", "evet", "tamam".
+    Red/onay-olumsuzlama her zaman onaydan once degerlendirilir.
+    """
+    joined = _tr_norm(text)
+    if not joined:
         return None
-    joined = " ".join(words)
-    if any(w in words for w in ("iptal", "reddet", "vazgeç", "vazgec", "hayır", "hayir")):
+    words = joined.split()
+    if any(k in joined for k in ("iptal", "reddet", "vazgec", "hayir")):
         return "iptal"
-    if "değiştir" in joined or "degistir" in joined:
+    if "degistir" in joined:
         return "degistir"
-    if any(w in words for w in APPROVE_WORDS):
+    # Olumsuzlama ("onaylama", "yayinlama"...) yanlislikla onay sayilmasin.
+    if any(k in joined for k in ("onaylama", "onaylamiyorum", "yayinlama")):
+        return None
+    if any(k in joined for k in _ONAY_ANAHTARLARI):
+        return "onay"
+    if any(w in words for w in _ESKI_ONAY_KELIMELERI):
         return "onay"
     return None
 
@@ -1235,6 +1259,8 @@ def main():
                 # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
                 _komut = _hizli_komut(text)
                 if _komut == "onay":
+                    send_message(cfg, chat_id,
+                                 "Onay alındı, video GitHub'dan çekiliyor ve Instagram + YouTube'a yükleniyor...")
                     if not pend or (pend.get("mp4") and not os.path.exists(str(pend.get("mp4")))):
                         _kurt = _onay_kurtar_ve_indir(cfg) or _son_uretimden_kurtar(cfg)
                         if _kurt:
