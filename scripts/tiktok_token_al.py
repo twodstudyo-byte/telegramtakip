@@ -72,7 +72,7 @@ def main():
         "redirect_uri": redirect_uri,
         "state": state,
     })
-    auth_url = f"https://www.tiktok.com/v2/auth/authorize/?{qs}"
+    auth_url = f"https://tiktok.com/v2/auth/authorize?{qs}"
     print("TikTok onay URL'si tarayicida aciliyor (acilmazsa kopyalayin):")
     print(auth_url)
     try:
