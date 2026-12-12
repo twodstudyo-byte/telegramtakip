@@ -1173,6 +1173,64 @@ def muzik_uret(bolum_no, prompt=None, atla=False):
     return out
 
 
+def arka_planlari_sagla(seri_adi=None, atla=False):
+    """Render'in kullanacagi AI arka planlarini yoksa gemini_bg.generate ile uretir.
+
+    Adlar render_episode.SHOT_BG'den okunur; zaten var olan AI dosyalari atlanir.
+    generate() asla dusurmez (painterly yedegi kaydeder); burada da guvenli sarmalanir.
+    Karakter animasyonu (dudak/kirpisma/nefes/kamera) render_episode tarafinda bu
+    arka planlarin uzerine bindirilmeye devam eder.
+    """
+    if atla:
+        print("Arka plan adimi atlandi (--bg-atla).")
+        return []
+    sys.path.insert(0, SRC)
+    try:
+        import bg_painterly as _bgp
+        import gemini_bg as _gb
+    except Exception as e:
+        print(f"UYARI: arka plan motoru yuklenemedi ({e}); painterly sahnelerle devam ediliyor.")
+        return []
+    names = []
+    try:
+        import re as _re
+        txt = open(os.path.join(SRC, "render_episode.py"), encoding="utf-8").read()
+        m = _re.search(r"SHOT_BG = \{(.*?)\n\}", txt, _re.S)
+        if m:
+            names = sorted(set(_re.findall(r'"(bg\d_[a-z]+)"', m.group(1))))
+    except Exception:
+        pass
+    if not names:
+        names = list(getattr(_gb, "EPISODE_PROMPTS", {}).keys())
+    bg_dir = _gb.BG_DIR
+    suffix = ""
+    try:
+        _pal = (ig.load_state().get("sahne_paleti") or {})
+        if _pal.get("mekan_adi"):
+            suffix = f" Setting: {_pal.get('mekan_adi')}, {_pal.get('atmosfer_efekti') or 'rain'} mood, single light source."
+    except Exception:
+        pass
+    uretilen = []
+    for n in names:
+        try:
+            mevcut = _bgp.find_ai_bg(n, bg_dir)
+        except Exception:
+            mevcut = None
+        if mevcut:
+            print(f"Arka plan hazir: {n} ({os.path.basename(mevcut)})")
+            continue
+        prompt = (_gb.EPISODE_PROMPTS.get(n)
+                  or f"dark cinematic 2D background scene {n}, rainy night, single light source") + suffix
+        print(f"Arka plan uretiliyor: {n} ...")
+        try:
+            p = _gb.generate(n, prompt)
+            uretilen.append(p)
+            print(f"Arka plan hazir: {n} -> {p}")
+        except Exception as e:
+            print(f"UYARI: {n} arka plan uretimi basarisiz ({e}); painterly yedegiyle devam ediliyor.")
+    return uretilen
+
+
 def main():
     ap = argparse.ArgumentParser(description="Otomatik Reels uretim hatty (ses+STT kapisi+render+kapak+yayin/onizleme)")
     ap.add_argument("--baslik", default=None, help="Kapak basligi (varsayilan: yeni senaryo basligi / KUTUDAN NE ÇIKTI?)")
@@ -1189,6 +1247,7 @@ def main():
     ap.add_argument("--sadece-profil", action="store_true",
                     help="Yalniz karakter_profili + sahne_paleti uret/guncelle ve cik")
     ap.add_argument("--stt-atla", action="store_true", help="STT/Whisper kapisini atla (sure kapisi yine uygulanir)")
+    ap.add_argument("--bg-atla", action="store_true", help="AI arka plan uretimini atla (painterly/mevcut dosyalar)")
     ap.add_argument("--atla-ses", action="store_true")
     ap.add_argument("--atla-render", action="store_true")
     ap.add_argument("--sadece-kapak", action="store_true", help="Ses/render atla, yalniz kapak uret")
@@ -1234,6 +1293,7 @@ def main():
         print("UYARI: --atla-ses secildi; STT ve sure kapilari atlandi (mevcut timeline render edilecek).")
     mp4_path = os.path.join(BASE, args.cikti)
     if not args.sadece_kapak and not args.atla_render:
+        arka_planlari_sagla(args.seri_adi, atla=args.bg_atla)
         step([sys.executable, os.path.join(SRC, "render_episode.py"), "render", args.cikti],
              "2/4 Render (1080x1920 @60fps)")
 

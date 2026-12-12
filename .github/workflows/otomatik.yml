@@ -42,5 +42,5 @@ jobs:
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
-          git add outputs/bolum-1/hikaye_durumu.json outputs/aynadaki-yabanci/hikaye_durumu.json outputs/gelecekten-fotograf/hikaye_durumu.json outputs/emanet-dolabi/hikaye_durumu.json outputs/deniz-feneri/hikaye_durumu.json || true
+          git add data/replied_comments.json outputs/bolum-1/hikaye_durumu.json outputs/aynadaki-yabanci/hikaye_durumu.json outputs/gelecekten-fotograf/hikaye_durumu.json outputs/emanet-dolabi/hikaye_durumu.json outputs/deniz-feneri/hikaye_durumu.json || true
           git diff --cached --quiet || git commit -m "otomat: yorum durumu guncelleme" && git push

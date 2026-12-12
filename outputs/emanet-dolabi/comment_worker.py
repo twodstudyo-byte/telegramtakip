@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -33,6 +34,135 @@ except Exception:
 
 STATE_PATH = os.path.join(HERE, "hikaye_durumu.json")
 SPAM_LOG = os.path.join(HERE, "spam_gunlugu.txt")
+# Kalici idempotency deposu: repo kokunde takip edilir; worker her tur sonunda
+# yeni ID'leri buraya yazar ve (git varsa) commit+push ile kalicilastirir.
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+STORE_PATH = os.path.join(REPO_ROOT, "data", "replied_comments.json")
+
+
+def _store_yukle():
+    try:
+        return json.load(open(STORE_PATH, encoding="utf-8")) or {}
+    except Exception:
+        return {}
+
+
+def _store_kaydet(store):
+    os.makedirs(os.path.dirname(STORE_PATH), exist_ok=True)
+    store["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    with open(STORE_PATH, "w", encoding="utf-8") as f:
+        json.dump(store, f, ensure_ascii=False, indent=1)
+
+
+def _islenen_isaretle(islenen_ids, yanitlanan_ids=()):
+    """ID'leri kalici depoya + hikaye_durumu.islenen_comment_ids'e isler. Donus: yeni kayit sayisi."""
+    store = _store_yukle()
+    isl = set(str(x) for x in (store.get("islenen_comment_ids") or []))
+    yan = set(str(x) for x in (store.get("yanitlanan_comment_ids") or []))
+    st = ig.load_state()
+    isl |= set(str(x) for x in (st.get("islenen_comment_ids") or []))
+    before = (len(isl), len(yan))
+    isl |= set(str(c) for c in (islenen_ids or []) if c)
+    yan |= set(str(c) for c in (yanitlanan_ids or []) if c)
+    store["islenen_comment_ids"] = sorted(isl)
+    store["yanitlanan_comment_ids"] = sorted(yan)
+    _store_kaydet(store)
+    st["islenen_comment_ids"] = sorted(isl)
+    ig.save_state(st, "comment_ids_isaretlendi")
+    return (len(isl) - before[0]) + (len(yan) - before[1])
+
+
+def _git_idari():
+    g = shutil.which("git")
+    if g:
+        return g
+    for cand in (r"C:\Program Files\Git\bin\git.exe", r"C:\Program Files\Git\cmd\git.exe"):
+        if os.path.exists(cand):
+            return cand
+    return None
+
+
+def _git_calistir(git, *args, timeout=180):
+    return subprocess.run([git, *args], cwd=REPO_ROOT, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", timeout=timeout)
+
+
+def _kalicilastir_git():
+    """Depo + bu fonksiyonun hikaye dosyasini commit'leyip push'lar. Basarida True."""
+    git = _git_idari()
+    if not git or not os.path.isdir(os.path.join(REPO_ROOT, ".git")):
+        return False
+    try:
+        paths = [os.path.relpath(STORE_PATH, REPO_ROOT).replace("\\", "/"),
+                 os.path.relpath(STATE_PATH, REPO_ROOT).replace("\\", "/")]
+        _git_calistir(git, "add", "--", *paths)
+        d = _git_calistir(git, "diff", "--cached", "--quiet")
+        if d.returncode == 0:
+            print("Kalici kayit: repoda zaten guncel.")
+            return True
+        c = _git_calistir(git, "commit", "-m", "otomat: replied_comments kalici kayit (comment idempotency)")
+        if c.returncode != 0:
+            print(f"UYARI: git commit basarisiz: {(c.stderr or c.stdout)[-300:]}")
+            return False
+        p = _git_calistir(git, "push", "origin", "HEAD", timeout=300)
+        if p.returncode == 0:
+            print("Kalici kayit git push ile repoya yazildi.")
+            return True
+        print(f"UYARI: git push basarisiz (remote tasinmis olabilir): {(p.stderr or p.stdout)[-300:]}")
+        return False
+    except Exception as e:
+        print(f"UYARI: git kalici kayit basarisiz: {e}")
+        return False
+
+
+def _kalicilastir_github_api():
+    """Git yoksa/push reddedilirse GitHub Contents API ile kalici depo guncellenir (Render uyumlu)."""
+    token = (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or "").strip()
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    if not token or not repo or "/" not in repo:
+        return False
+    import base64
+    import urllib.error
+    import urllib.request
+    branch = (os.environ.get("GITHUB_REF_NAME") or "main").strip()
+    path = "data/replied_comments.json"
+    api = f"https://api.github.com/repos/{repo}/contents/{path}"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "User-Agent": "2DStudyoCommentWorker"}
+    try:
+        sha = None
+        try:
+            req = urllib.request.Request(f"{api}?ref={branch}", headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=60) as r:
+                sha = json.loads(r.read()).get("sha")
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+        body = {"message": "otomat: replied_comments kalici kayit (comment idempotency)",
+                "content": base64.b64encode(open(STORE_PATH, "rb").read()).decode("utf-8"),
+                "branch": branch}
+        if sha:
+            body["sha"] = sha
+        req = urllib.request.Request(api, data=json.dumps(body).encode("utf-8"), headers=headers, method="PUT")
+        with urllib.request.urlopen(req, timeout=120) as r:
+            if r.status in (200, 201):
+                print("Kalici kayit GitHub API ile repoya yazildi.")
+                return True
+    except Exception as e:
+        print(f"UYARI: GitHub API kalici kayit basarisiz: {e}")
+    return False
+
+
+def _kalicilastir(yeni_sayi):
+    """Yeni ID varsa kalici depoyu repoya yaz (git -> GitHub API). Asla worker'i dusurmez."""
+    if not yeni_sayi:
+        return
+    if _kalicilastir_git():
+        return
+    if _kalicilastir_github_api():
+        return
+    print("UYARI: kalici kayit yapilamadi (git yok/push reddedildi ve GITHUB_TOKEN yok); "
+          "ID'ler yalniz yerel dosyada. Render'da GITHUB_TOKEN tanimlayin veya GH workflow commit adimini bekleyin.")
 
 # ---------------- spam korumasi ----------------
 LINK_RE = re.compile(
@@ -234,8 +364,12 @@ def main():
     pairs = [(u, t, cid) for (u, t, cid) in pairs if t and t.strip()]
     print(f"Toplam yorum: {len(pairs)}")
 
-    # Idempotency: daha once islenen/yantlanan yorumlar tekrar islenmez (mukerrer yanit yok)
-    islenen = set((ig.load_state().get("islenen_comment_ids") or []))
+    # Idempotency: daha once islenen/yanitlanan yorumlar tekrar islenmez (mukerrer yanit yok)
+    # Kume: kalici depo (data/replied_comments.json) + hikaye_durumu kayitlarinin birlesimi
+    _store0 = _store_yukle()
+    islenen = (set(str(x) for x in (ig.load_state().get("islenen_comment_ids") or []))
+               | set(str(x) for x in (_store0.get("islenen_comment_ids") or []))
+               | set(str(x) for x in (_store0.get("yanitlanan_comment_ids") or [])))
     if args.canli and islenen:
         yeni = [(u, t, cid) for (u, t, cid) in pairs if not cid or cid not in islenen]
         print(f"Yeni yorum: {len(yeni)} (atlanan (once islenmis): {len(pairs) - len(yeni)})")
@@ -287,6 +421,7 @@ def main():
         print("Islenecek temiz yorum yok.")
 
     # 4) CANLI yanitlar (Graph API /{comment-id}/replies)
+    yanitlanan_ids, failed_ids = [], []
     if args.yanitla and args.canli and clean:
         cfg = ig.ig_config(ig.load_env())
         replies = list(getattr(ig, "LAST_REPLIES", []) or [])
@@ -307,23 +442,27 @@ def main():
                 try:
                     r = ig.comment_reply(cfg, cid, msg)
                     sent += 1
+                    yanitlanan_ids.append(cid)
                     lf.write(f"OK @{user} (cid={cid}) -> {r.get('id')} | {msg[:120]}\n")
                     print(f"YANIT GONDERILDI @{user}: {str(r)[:120]}")
                 except Exception as e:
                     failed += 1
+                    failed_ids.append(cid)
                     lf.write(f"HATA @{user} (cid={cid}): {e} | {msg[:120]}\n")
                     print(f"YANIT BASARISIZ @{user}: {e}")
         print(f"Canli yanitlar: {sent} gonderildi, {failed} basarisiz -> {log_path}")
-        # bu turdaki tum yorumlari islenmis isaretle (spam dahil tekrar islenmez)
-        st_now = ig.load_state()
-        marks = set(st_now.get("islenen_comment_ids") or [])
-        for _u, _t, cid in pairs:
-            if cid:
-                marks.add(cid)
-        st_now["islenen_comment_ids"] = sorted(marks)
-        ig.save_state(st_now, "comment_ids_isaretlendi")
     elif args.yanitla and not args.canli:
         print("UYARI: --yanitla yalnizca --canli ile kullanilir (canli yanit gonderilmedi).")
+    # 5) Kalici isaretleme: canli turda ISLENEN tum ID'ler (spam dahil) kalici depoya yazilir;
+    # basarisiz yanitlar haric tutulur ki sonraki turda tekrar denenebilsinler.
+    # Yeni kayit varsa depo git/GitHub API ile repoya kalici olarak yazilir (Render restart'a dayanikli).
+    if args.yanitla and args.canli:
+        _failed = set(failed_ids)
+        _islenecek = [cid for (_u, _t, cid) in pairs if cid and cid not in _failed]
+        yeni_sayi = _islenen_isaretle(_islenecek, yanitlanan_ids)
+        print(f"Kalici kayit: {len(_islenecek)} ID islendi, {len(yanitlanan_ids)} yanitlandi "
+              f"(yeni kayit: {yeni_sayi}) -> {STORE_PATH}")
+        _kalicilastir(yeni_sayi)
     return 0
 
 
