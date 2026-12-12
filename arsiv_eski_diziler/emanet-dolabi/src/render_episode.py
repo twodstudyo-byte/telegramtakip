@@ -352,168 +352,81 @@ SHOT_BG = {
 _BG_FRAME_CACHE = {}
 
 
-_YUZ_VERI = {}
-_ON_YUZ_CASCADE = None
-_PROFIL_CASCADE = None
-_GOZ_CASCADE = None
-
-
-def _yuz_bul(shot):
-    """Sahne karesinde bir kez yuz/agiz/goz kutularini bulur (buyuk gorsel koordinatlari); yoksa None."""
-    if shot in _YUZ_VERI:
-        return _YUZ_VERI[shot]
-    _YUZ_VERI[shot] = None
-    try:
-        import cv2 as _cv2
-        global _ON_YUZ_CASCADE, _PROFIL_CASCADE, _GOZ_CASCADE
-        if _ON_YUZ_CASCADE is None:
-            _base = _cv2.data.haarcascades
-            _ON_YUZ_CASCADE = _cv2.CascadeClassifier(os.path.join(_base, "haarcascade_frontalface_default.xml"))
-            _PROFIL_CASCADE = _cv2.CascadeClassifier(os.path.join(_base, "haarcascade_profileface.xml"))
-            _GOZ_CASCADE = _cv2.CascadeClassifier(os.path.join(_base, "haarcascade_eye.xml"))
-            if _ON_YUZ_CASCADE.empty():
-                raise RuntimeError("cascade yuklenemedi")
-        _big = SAHNE_BIG[shot]
-        _arr = np.asarray(_big.convert("RGB"))
-        _gray = _cv2.cvtColor(_arr, _cv2.COLOR_RGB2GRAY)
-        _gray = _cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(_gray)
-        _gray = _cv2.GaussianBlur(_gray, (3, 3), 0)
-        _Himg = max(1, _gray.shape[0])
-
-        def _adaylar(gray, casc):
-            r = casc.detectMultiScale(gray, scaleFactor=1.05, minNeighbors=3, minSize=(48, 48))
-            return [tuple(int(v) for v in f) for f in (r.tolist() if hasattr(r, "tolist") else [])]
-
-        _cands = _adaylar(_gray, _ON_YUZ_CASCADE) or _adaylar(_gray, _PROFIL_CASCADE)
-        if not _cands:
-            _gf = _cv2.flip(_gray, 1)
-            _tw = _gray.shape[1]
-            _cands = [(_tw - (x + w), y, w, h) for (x, y, w, h) in _adaylar(_gf, _PROFIL_CASCADE)]
-        if not _cands:
-            return None
-        _en_iyi = None
-        for (x, y, w, h) in sorted(_cands, key=lambda f: -(f[2] * f[3]))[:4]:
-            _cy = (y + h / 2) / _Himg
-            if _cy > 0.68:
-                continue
-            _eyes = []
-            try:
-                _roi = _gray[y:y + int(h * 0.55), x:x + w]
-                _er = _GOZ_CASCADE.detectMultiScale(_roi, scaleFactor=1.1, minNeighbors=6,
-                                                     minSize=(max(12, int(w * 0.08)), max(8, int(h * 0.05))))
-                _eyes = [tuple(int(v) for v in e) for e in (_er.tolist() if hasattr(_er, "tolist") else [])]
-            except Exception:
-                pass
-            _skor = w * h * (1.6 if _eyes else 1.0) * (1.0 - 0.4 * _cy)
-            if _en_iyi is None or _skor > _en_iyi[0]:
-                _en_iyi = (_skor, (x, y, w, h), _eyes)
-        if _en_iyi is None:
-            return None
-        _skor, (x, y, w, h), _eyes = _en_iyi
-        _agiz = (x + int(w * 0.22), y + int(h * 0.68), x + int(w * 0.78), y + int(h * 0.97))
-        if _eyes:
-            _gozler = [(x + ex, y + ey, x + ex + ew, y + ey + eh) for (ex, ey, ew, eh) in _eyes[:2]]
-        else:
-            _gozler = [(x + int(w * 0.16), y + int(h * 0.32), x + int(w * 0.42), y + int(h * 0.50)),
-                       (x + int(w * 0.58), y + int(h * 0.32), x + int(w * 0.84), y + int(h * 0.50))]
-        _ten = (214, 164, 128)
-        try:
-            _bolgeler = [_arr[y + int(h * 0.10):y + int(h * 0.30), x + int(w * 0.30):x + int(w * 0.70)],
-                         _arr[y + int(h * 0.55):y + int(h * 0.75), x + int(w * 0.02):x + int(w * 0.20)],
-                         _arr[y + int(h * 0.55):y + int(h * 0.75), x + int(w * 0.80):x + int(w * 0.98)]]
-            _med = []
-            for _b in _bolgeler:
-                if _b.size <= 30:
-                    continue
-                _f = _b.reshape(-1, 3).astype(float)
-                _lum = _f.sum(axis=1)
-                _sec = _f[_lum >= np.percentile(_lum, 70)]
-                if len(_sec):
-                    _med.append(np.median(_sec, axis=0))
-            if _med:
-                _ten = tuple(int(v) for v in np.mean(_med, axis=0))
-        except Exception:
-            pass
-        _YUZ_VERI[shot] = {"yuz": (x, y, w, h), "agiz": _agiz, "gozler": _gozler, "ten": _ten}
-        print("YUZ", shot, _YUZ_VERI[shot])
-    except Exception as e:
-        print(f"UYARI: yuz tespiti basarisiz shot{shot} ({e}); animasyonsuz devam")
-        _YUZ_VERI[shot] = None
-    return _YUZ_VERI[shot]
-
-
 def _kirpma_zarfi(t):
     """Her ~3,7 sn'de bir 140ms'lik yumusak kirpma zarfi (0..1)."""
     ph = t % 3.7
     return math.sin(ph / 0.14 * math.pi) if ph < 0.14 else 0.0
 
 
-def _yumusak_yapistir(cv, parca, x, y):
-    from PIL import ImageChops
-    _m = Image.new("L", parca.size, 0)
-    _md = ImageDraw.Draw(_m)
-    _md.rounded_rectangle([0, 0, parca.width, parca.height],
-                          radius=max(1, min(parca.width, parca.height) // 3), fill=255)
-    _m = _m.filter(ImageFilter.GaussianBlur(3))
-    _p = parca.convert("RGBA")
-    _p.putalpha(ImageChops.multiply(_p.split()[3], _m))
-    cv.alpha_composite(_p, (int(x), int(y)))
-    return cv
+_RIG_PARAMS = {}
 
 
-def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
-    """Agiz bolgesine jaw-drop + ic golge, gozlere kirpma bandi (feather maskeli, komsu karelerle uyumlu)."""
-    from PIL import ImageChops
-    yuz = _yuz_bul(shot)
-    if yuz is None:
+def _rig_parametreleri(ch_id):
+    if ch_id in _RIG_PARAMS:
+        return _RIG_PARAMS[ch_id]
+    _RIG_PARAMS[ch_id] = None
+    try:
+        import rig_engine as _rig
+        _st = _durum()
+        _cast = {c.get("id"): c for c in (_st.get("cast") or [])}
+        _ch = _cast.get(ch_id) or _cast.get("mert") or {}
+        _RIG_PARAMS[ch_id] = _rig.params_from_cast(_ch, _st.get("karakter_profili") or {})
+    except Exception:
+        pass
+    return _RIG_PARAMS[ch_id]
+
+
+def _rig_kompozit(cv, shot, t, active):
+    """Eklem rig kompoziti: govde (nefes/titreme) + bas (nod/irkilme) + goz + RMS agiz sekli."""
+    try:
+        import rig_engine as _rig
+    except Exception:
         return cv
-    x0, y0, ww, wh = xform
-
-    def _cev(box):
-        bx0, by0, bx1, by1 = box
-        return (int((bx0 - x0) * W / ww), int((by0 - y0) * H / wh),
-                int((bx1 - x0) * W / ww), int((by1 - y0) * H / wh))
-
-    if amp > 0.03 and not freeze:
-        mx0, my0, mx1, my1 = _cev(yuz["agiz"])
-        _fx, _fy, _fw, _fh = yuz["yuz"]
-        _fy1 = min(H, int((_fy + _fh - y0) * H / wh))
-        mx0 = max(0, mx0); my0 = max(0, my0); mx1 = min(W, mx1)
-        if mx1 - mx0 > 10 and _fy1 - my0 > 14:
-            _dy = int(9 * amp)
-            _cy0 = my1 - max(4, int((my1 - my0) * 0.25))
-            if _fy1 - _cy0 > 8 and _dy > 1:
-                _cene = cv.crop((mx0, _cy0, mx1, _fy1))
-                _yumusak_yapistir(cv, _cene, mx0, _cy0 + _dy)
-            _ew = max(8, int((mx1 - mx0) * 0.62))
-            _eh = max(4, int((my1 - my0) * (0.22 + 0.45 * amp)))
-            _cxm = (mx0 + mx1) // 2
-            _cym = (my0 + my1) // 2
-            _golge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            _gd = ImageDraw.Draw(_golge)
-            _gd.ellipse([_cxm - _ew // 2, _cym - _eh // 2, _cxm + _ew // 2, _cym + _eh // 2],
-                        fill=(24, 9, 9, int(205 * min(1.0, amp + 0.15))))
-            cv.alpha_composite(_golge.filter(ImageFilter.GaussianBlur(3)))
-    if blink > 0.05 and not freeze:
-        _ten = yuz.get("ten", (214, 164, 128))
-        for _g in yuz["gozler"]:
-            gx0, gy0, gx1, gy1 = _cev(_g)
-            gx0 = max(0, gx0); gy0 = max(0, gy0); gx1 = min(W, gx1); gy1 = min(H, gy1)
-            if gx1 - gx0 > 8 and gy1 - gy0 > 5:
-                _lh = max(4, int((gy1 - gy0) * 0.62))
-                _ly = gy0 + ((gy1 - gy0) - _lh) // 2
-                _kapak = Image.new("RGBA", (gx1 - gx0, _lh),
-                                   (int(_ten[0] * 0.82), int(_ten[1] * 0.82), int(_ten[2] * 0.82), int(215 * blink)))
-                _kd = ImageDraw.Draw(_kapak)
-                _kd.line([(2, _lh // 2), ((gx1 - gx0) - 2, _lh // 2)],
-                         fill=(42, 28, 20, int(205 * blink)), width=max(2, _lh // 6))
-                _m = Image.new("L", _kapak.size, 0)
-                _md = ImageDraw.Draw(_m)
-                _md.rounded_rectangle([0, 0, _kapak.width, _kapak.height],
-                                      radius=min(_kapak.width, _kapak.height) // 2, fill=255)
-                _m = _m.filter(ImageFilter.GaussianBlur(3))
-                _kapak.putalpha(ImageChops.multiply(_kapak.split()[3], _m))
-                cv.alpha_composite(_kapak, (gx0, _ly))
+    _sp = (active or {}).get("speaker") or "mert"
+    _ch_id = "mert" if _sp in ("dis_ses", "narrator") else _sp
+    _params = _rig_parametreleri(_ch_id)
+    if not _params:
+        return cv
+    _freeze = (shot == 5)
+    _amp = 0.0
+    if active is not None and _sp not in ("dis_ses", "narrator") and not _freeze:
+        _rel = t - active["start"]
+        if 0 <= _rel <= active["dur"]:
+            _envs = ENVS[active["i"]]
+            _amp = min(1.0, float(_envs[min(int(_rel * FPS), len(_envs) - 1)]) * 1.25)
+    _blink = 0.0 if _freeze else _kirpma_zarfi(t)
+    _eye_state = "closed" if _blink > 0.55 else ("narrow" if (_params.get("siluet") or shot == 2) else "open")
+    _emotion = "surprised" if shot == 3 else ("worried" if shot in (1, 2) else "normal")
+    _body = _rig.body_layer(_params)
+    _head = _rig.head_layer(_params, _emotion)
+    _eyes = _rig.eyes_layer(_params, _eye_state)
+    _mouth = _rig.mouth_layer(_params, _rig.agiz_durumu(_amp, panik=(shot == 3)))
+    _bw = 880
+    _bh0 = int(_body.height * _bw / _body.width)
+    _breath = 0.0 if _freeze else math.sin(2 * math.pi * t / 3.4)
+    _bscale = 1.0 + 0.012 * _breath + (0.006 * math.sin(t * 47.0) if shot == 3 else 0.0)
+    _body_r = _body.resize((max(50, int(_bw * _bscale)), max(50, int(_bh0 * _bscale))), Image.LANCZOS)
+    _bx = (W - _body_r.width) // 2
+    _by = 1620 - _body_r.height
+    cv.alpha_composite(_body_r, (_bx, _by))
+    _head_full = _head.copy()
+    _head_full.alpha_composite(_eyes)
+    _head_full.alpha_composite(_mouth)
+    _hh = max(60, int(_body_r.height * 0.78))
+    _hw = max(50, int(_head_full.width * _hh / _head_full.height))
+    _head_r = _head_full.resize((_hw, _hh), Image.LANCZOS)
+    _nod = 0.0
+    if not _freeze:
+        _nod = math.sin(t * 2 * math.pi / 1.4) * 2.2 if _amp > 0.05 else math.sin(2 * math.pi * t / 3.4) * 0.7
+        if active is not None and shot == 1:
+            _rel2 = t - active["start"]
+            if 0 <= _rel2 < 0.35:
+                _nod -= 3.5 * (1 - _rel2 / 0.35)
+    _neck = (int(_hw * 0.5), int(_hh * 0.80))
+    _head_r = _head_r.rotate(_nod, resample=Image.BICUBIC, center=_neck)
+    _hx = (W - _hw) // 2
+    _hy = _by + int(_body_r.height * 0.10) - _neck[1] + (0 if _freeze else int(math.sin(2 * math.pi * t / 3.4) * 4))
+    cv.alpha_composite(_head_r, (_hx, _hy))
     return cv
 
 
@@ -1155,15 +1068,7 @@ def draw_frame(t):
         _ucam = ease(_us) if _pushs else 1 - ease(_us)
         _img_s, _xform_s = _sahne_kare(shot, t, _ucam)
         cv = _sahne_grade(_img_s)
-        _amp_s = 0.0
-        if active is not None and active.get("speaker") not in ("dis_ses", "narrator") and shot != 5:
-            _rel_s = t - active["start"]
-            if 0 <= _rel_s <= active["dur"]:
-                _envs = ENVS[active["i"]]
-                _amp_s = min(1.0, float(_envs[min(int(_rel_s * FPS), len(_envs) - 1)]) * 1.25)
-        _blink_s = 0.0 if shot == 5 else _kirpma_zarfi(t)
-        if _amp_s > 0.03 or _blink_s > 0.05:
-            cv = _yuz_animasyonu(cv, shot, t, _xform_s, _amp_s, _blink_s, freeze=(shot == 5))
+        cv = _rig_kompozit(cv, shot, t, active)
         if shot != 0:
             draw_title(cv, t)
         if shot == 5:

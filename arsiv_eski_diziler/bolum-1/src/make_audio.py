@@ -179,6 +179,15 @@ TEMPO = 1.0  # AGENTS 4.6: seslerde takilma yasak - tempo bukme varsayilan KAPAL
 _MODEL_OK = {}
 
 
+def _tts_duzelt(text):
+    """TTS fonetik duzeltme: 'telsiz' kelimesini heceli yazarak akici okut (gorunen metin degismez)."""
+    import re as _re2
+    def _repl(m):
+        w = m.group(0)
+        return "Tel-siz" if w[0].isupper() else "tel-siz"
+    return _re2.sub(r"\btelsiz\b", _repl, str(text), flags=_re2.IGNORECASE)
+
+
 def tts_once(key, vid, tts_text, stab, speed, sp):
     """eleven_v3 oncelikli; basarisizsa eleven_multilingual_v2'ye duser."""
     order = ["eleven_v3", "eleven_multilingual_v2"]
@@ -186,7 +195,7 @@ def tts_once(key, vid, tts_text, stab, speed, sp):
         order = [_MODEL_OK[sp]] + [m for m in order if m != _MODEL_OK[sp]]
     last_err = None
     for model in order:
-        clean = tts_text if model == "eleven_v3" else re.sub(r"\[[^\]]+\]", "", tts_text).strip()
+        clean = _tts_duzelt(tts_text if model == "eleven_v3" else re.sub(r"\[[^\]]+\]", "", tts_text).strip())
         # AGENTS 4.14: stability 0.25, style 0.75 (duygulu ama takilmasiz net tonlama)
         stab_v = STABILITY
         style_v = 0.75

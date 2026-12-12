@@ -1033,42 +1033,25 @@ SAHNE_STIL = ("masterpiece 2D graphic novel thriller illustration, cinematic lig
               "expressive character art, cohesive scene composition, no split screen, no floating head, 2D graphic novel neo-noir thriller illustration, moody rain, warm amber radio tubes vs cold cyan shadows")
 
 _SAHNE_EYLEM = {
-    0: "wide establishing shot, the character seen from behind entering the space, tense stillness",
-    1: "the character discovers an important clue, shocked expression, leaning closer in dramatic light",
-    2: "close view of the character frozen while listening to the radio announcement, shocked face lit by radio dial glow",
-    3: "the character in a panic reaction, hands raised, wide eyes, dramatic shadows, unseen threat presence",
-    4: "the character holding a smartphone, glowing phone screen lighting the face in darkness, anxious expression",
-    5: "the character frozen in a decisive moment facing a dark doorway, dramatic rim light, choice instant",
+    0: "wide establishing view of the empty scene location at night, tense stillness",
+    1: "close view of a cluttered work desk with vintage radio equipment and tools, warm practical lights",
+    2: "detail view of the desk surface with radio equipment and scattered papers, tense stillness",
+    3: "dark interior corner with doorway and hanging cables, oppressive shadows",
+    4: "close-up of vintage radio equipment and glowing dials on a workbench",
+    5: "dark doorway threshold with a thin line of light under the door, empty dramatic room",
 }
 
 
-def _cast_tarifi(ch_id, prof):
-    if ch_id == "bilinmeyen":
-        # Bilinmeyen konusurken kadin yuzu yerine telsiz/karartili siluet (profilin ikinci karakteri Zeynep ile karistirma)
-        return ("unseen mysterious male voice, only a dark silhouetted figure in deep shadow beside "
-                "vintage radio equipment, face obscured, never a visible woman's face")
-    if ch_id == "zeynep":
-        iki = prof.get("ikinci_karakter") or {}
-        return f"{iki.get('isim') or 'Komiser Zeynep'}, {iki.get('gorunum_ozeti', '')}, {iki.get('rol', '')}"
-    if ch_id in ("mert", "dis_ses"):
-        a = prof.get("ana_karakter") or {}
-        return (f"{a.get('isim') or 'main character'}, {a.get('cinsiyet', '')} {a.get('yas_grubu', '')} character, "
-                f"{a.get('sac_stili', '')} {a.get('sac_rengi', '')} hair, {a.get('sakal_biyik', '')} beard, "
-                f"wearing {a.get('kiyafet_tipi', '')} {a.get('kiyafet_rengi', '')}, {a.get('aksesuar', '')}")
-    iki = prof.get("ikinci_karakter") or {}
-    return f"{iki.get('isim') or 'mysterious figure'}, {iki.get('gorunum_ozeti', '')}, {iki.get('rol', '')}"
-
-
 def _sahne_promptu(lin, prof, pal):
+    """Bos mekan promptu: karakter PROMPT'A GIRMEZ; rig katmani render'da ayri biner."""
     shot = lin.get("shot", 0)
-    eylem = _SAHNE_EYLEM.get(shot, "cinematic scene moment")
-    tarif = _cast_tarifi(lin.get("speaker") or "mert", prof)
+    eylem = _SAHNE_EYLEM.get(shot, "cinematic empty scene moment")
     mekan = pal.get("mekan_adi") or "dark cinematic interior"
     atm = pal.get("atmosfer_efekti") or "yagmur"
-    return (f"{SAHNE_STIL}, {eylem}. Character in scene: {tarif}. "
-            f"Story beat: {str(lin.get('text', ''))[:110]}. Setting: {mekan}. Atmosphere: {atm}, single light source. "
-            "character fully integrated into the scene with natural shadows and lighting, "
-            "vertical full scene, no text, no letters, no words, no gibberish signs, blank signs, no watermark, no captions")
+    return (f"{SAHNE_STIL}, {eylem}. Setting: {mekan}. Atmosphere: {atm}, single light source. "
+            "empty interior/exterior scene, NO PEOPLE, no characters, no faces, no text, no letters, "
+            "2D graphic novel thriller background art, full scene vertical composition, "
+            "no words, no gibberish signs, blank signs, no watermark, no captions")
 
 
 def sahne_kareleri_sagla(lines, cast=None, atla=False):
