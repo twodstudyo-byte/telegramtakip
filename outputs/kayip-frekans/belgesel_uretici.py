@@ -358,7 +358,7 @@ def _ambiyans(total_sn):
         a, b = si * seg, min(n, (si + 1) * seg)
         f1, f2, f3 = akorlar[si % len(akorlar)]
         tt = t[a:b]
-        zarf = np.sin(np.pi * np.clip((tt - tt[0]) / 18.0, 0, 1)) ** 1.5
+        zarf = np.clip(np.sin(np.pi * np.clip((tt - tt[0]) / 18.0, 0, 1)), 0, None) ** 1.5
         yavas[a:b] = (np.sin(2 * np.pi * f1 * tt) * 0.5 + np.sin(2 * np.pi * f2 * tt) * 0.3
                       + np.sin(2 * np.pi * f3 * tt) * 0.2) * zarf
     rng = np.random.default_rng(7)
