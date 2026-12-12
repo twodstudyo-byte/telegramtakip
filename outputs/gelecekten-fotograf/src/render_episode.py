@@ -115,6 +115,34 @@ def _rig_ayar():
 
 _RIG_KEY, _RIG_PAL = _rig_ayar()
 
+
+def _tag_adi(speaker, fallback):
+    """Konusma etiketi adi cast'tan (hikaye_durumu) gelir; yoksa kod ici varsayilan."""
+    try:
+        for ch in (_durum().get("cast") or []):
+            if ch.get("id") == speaker and ch.get("name"):
+                return str(ch["name"]).replace("i", "\u0130").replace("\u0131", "I").upper()[:18], fallback[1]
+    except Exception:
+        pass
+    return fallback
+
+
+_PORTRE_CACHE = {}
+
+
+def _portre_katmani(speaker):
+    """Cast portresi alpha PNG'sini (varsa) onbellekli dondurur; yoksa None (faz-1 altyapisi)."""
+    if speaker in _PORTRE_CACHE:
+        return _PORTRE_CACHE[speaker]
+    _PORTRE_CACHE[speaker] = None
+    try:
+        p = os.path.join(EP, "assets", "portraits", f"{speaker}_alpha.png")
+        if os.path.exists(p):
+            _PORTRE_CACHE[speaker] = Image.open(p).convert("RGBA")
+    except Exception:
+        pass
+    return _PORTRE_CACHE[speaker]
+
 _GRADE_LAYER = None
 _GRADE_CACHED = False
 
@@ -152,7 +180,7 @@ sys.path.insert(0, HERE)
 import bg_painterly as bgp  # noqa: E402
 from mert_rig import draw_mert  # noqa: E402
 
-W, H, FPS = 1080, 1920, 60
+W, H, FPS = 1080, 1920, 30  # Faz-1 hiz: 30fps (uretim kalitesi crf17 ile korunur)
 _FXB = os.path.join(EP, "assets", "fonts", "Montserrat-ExtraBold.ttf")
 _FONT_BD = os.path.join(EP, "assets", "fonts", "Montserrat-Bold.ttf")
 def _find_font(*cands):
@@ -323,8 +351,28 @@ SHOT_BG = {
 }
 
 
+_BG_FRAME_CACHE = {}
+
+
 def bg_frame(*a, **k):
-    return _sahne_grade(_bg_frame_ham(*a, **k))
+    # Sahne ici onbellek: ayni (bg, odak, u-adimi) icin crop+resize+grade bir kez hesaplanir;
+    # donen gorsel her zaman kopya (cagiran uzerine cizdigi icin asil onbellek bozulmaz).
+    try:
+        _name = a[0] if a else k.get("name")
+        _fx = a[1] if len(a) > 1 else k.get("fx", 0.5)
+        _fy = a[2] if len(a) > 2 else k.get("fy", 0.5)
+        _u = a[3] if len(a) > 3 else k.get("u", 0.0)
+        _key = (_name, round(float(_fx), 2), round(float(_fy), 2), int(round(float(_u) * 50)))
+    except Exception:
+        return _sahne_grade(_bg_frame_ham(*a, **k))
+    _hit = _BG_FRAME_CACHE.get(_key)
+    if _hit is not None:
+        return _hit.copy()
+    _img = _sahne_grade(_bg_frame_ham(*a, **k))
+    if len(_BG_FRAME_CACHE) >= 12:
+        _BG_FRAME_CACHE.pop(next(iter(_BG_FRAME_CACHE)))
+    _BG_FRAME_CACHE[_key] = _img
+    return _img.copy()
 
 
 def _bg_frame_ham(name, fx, fy, u):
@@ -553,7 +601,10 @@ def _chunk_for(it, t):
     return chunks[-1], it["dur"]
 
 
-def draw_subtitle(cv, it, t, y0=1300):
+_SUB_SHADOW_CACHE = {}
+
+
+def draw_subtitle(cv, it, t, y0=1460):
     """Dinamik blok altyazi: 3-4 kelime, kalin stroke + yumusak golge, onemli kelime sari."""
     if it is None:
         return
@@ -573,7 +624,7 @@ def draw_subtitle(cv, it, t, y0=1300):
     pill_x1 = int((W + text_w) / 2 + 30)
     pill_y0, pill_y1 = y0, y0 + 118
     # konusmacı etiketi (hapin sol ustunde)
-    tag_txt, tag_col = SPEAKER_TAG[it["speaker"]]
+    tag_txt, tag_col = _tag_adi(it["speaker"], SPEAKER_TAG[it["speaker"]])
     tf = font(23, False)
     tw = d.textlength(tag_txt, font=tf) + 26
     d.rounded_rectangle([pill_x0 + 6, y0 - 46, pill_x0 + 6 + tw, y0 - 8], radius=16, fill=tag_col + (245,))
@@ -587,14 +638,21 @@ def draw_subtitle(cv, it, t, y0=1300):
     space_w = d.textlength(" ", font=f)
     widths = [d.textlength(wd, font=f) for wd in words]
     start_x = (W - text_w) / 2
-    # yumusak golge katmani (blur)
-    sh_layer = Image.new("RGBA", (W, 240), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(sh_layer)
-    x = start_x
-    for wd, ww in zip(words, widths):
-        sd.text((x, 120), wd, fill=(0, 0, 0, 175), font=f, anchor="lm", stroke_width=sw, stroke_fill=(0, 0, 0, 175))
-        x += ww + space_w
-    cv.alpha_composite(sh_layer.filter(ImageFilter.GaussianBlur(5)), (5, int(cy - 120 + 6)))
+    # yumusak golge katmani (blur) — chunk+boyut basina onbellek (kare basina blur yok)
+    _skey = (chunk, size)
+    _cached_sh = _SUB_SHADOW_CACHE.get(_skey)
+    if _cached_sh is None:
+        sh_layer = Image.new("RGBA", (W, 240), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sh_layer)
+        x = start_x
+        for wd, ww in zip(words, widths):
+            sd.text((x, 120), wd, fill=(0, 0, 0, 175), font=f, anchor="lm", stroke_width=sw, stroke_fill=(0, 0, 0, 175))
+            x += ww + space_w
+        _cached_sh = sh_layer.filter(ImageFilter.GaussianBlur(5))
+        if len(_SUB_SHADOW_CACHE) >= 32:
+            _SUB_SHADOW_CACHE.pop(next(iter(_SUB_SHADOW_CACHE)))
+        _SUB_SHADOW_CACHE[_skey] = _cached_sh
+    cv.alpha_composite(_cached_sh, (5, int(cy - 120 + 6)))
     # ana metin: kelime kelime (vurgular sari)
     x = start_x
     for wd, ww in zip(words, widths):
@@ -967,7 +1025,7 @@ def draw_frame(t):
     elif shot == 5:
         draw_subtitle(cv, sub, t)
     elif shot == 0:
-        draw_subtitle(cv, sub, t, y0=1345)  # kutunun altina tasmasin
+        draw_subtitle(cv, sub, t, y0=1460)  # kutunun altina tasmasin
     elif shot == 4:
         pass  # mesaj zaten telefon ekraninda tam gorunur
     else:
@@ -1005,7 +1063,7 @@ def main():
     out_mp4 = os.path.join(EP, sys.argv[2] if len(sys.argv) > 2 else "bolum-1-03-14-isimsiz-kutu.mp4")
     cmd = [FFMPEG_EXE, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
            "-r", str(FPS), "-i", "-", "-i", os.path.join(EP, "soundtrack.wav"),
-           "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-pix_fmt", "yuv420p",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p",
            "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", out_mp4]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     n = int(TOTAL * FPS)

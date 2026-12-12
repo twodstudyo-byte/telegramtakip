@@ -19,7 +19,7 @@
     "A": "Bölüm 2-A: Mert dolabı açar. İçinde kendi ceketi ve çalan telefonu vardır... Arayan, gelecekteki kendisidir.",
     "B": "Bölüm 2-B: Mert görevliyi dinler, dolabı kapatır. Telsizden görevlinin sesi... titremeye başlar."
   },
-  "son_islem": "karakter_profili_uretildi",
+  "son_islem": "cast_uretildi",
   "published_media_ids": [],
   "published_premieres": [],
   "series_status": {
@@ -45,7 +45,7 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:34:34",
+  "son_guncelleme": "2026-12-12T09:15:00",
   "karakter_profili": {
     "ana_karakter": {
       "isim": "Zeynep",
@@ -77,5 +77,31 @@
     "atmosfer_efekti": "ekran_pariltisi",
     "rig_profil_anahtari": "gorevli",
     "uretim": "yedek-deterministik"
-  }
+  },
+  "cast": [
+    {
+      "id": "mert",
+      "name": "Zeynep",
+      "voice_role": "mert",
+      "elevenlabs_voice_id": null,
+      "portrait": "assets/portraits/mert_alpha.png",
+      "rig_profile": "gorevli"
+    },
+    {
+      "id": "bilinmeyen",
+      "name": "Amir",
+      "voice_role": "bilinmeyen",
+      "elevenlabs_voice_id": null,
+      "portrait": "assets/portraits/bilinmeyen_alpha.png",
+      "rig_profile": null
+    },
+    {
+      "id": "dis_ses",
+      "name": "Dış Ses",
+      "voice_role": "dis_ses",
+      "elevenlabs_voice_id": null,
+      "portrait": null,
+      "rig_profile": null
+    }
+  ]
 }

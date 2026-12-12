@@ -19,7 +19,7 @@
     "A": "Bölüm 2-A: Bekçi merdivenden iner. Aşağıdaki adam ona döner... Kendi yaşlı yüzüdür.",
     "B": "Bölüm 2-B: Bekçi ışığı yakar ve bekler. Sisın içindeki gemi yaklaşır; güvertede torunu durmaktadır."
   },
-  "son_islem": "karakter_profili_uretildi",
+  "son_islem": "cast_uretildi",
   "published_media_ids": [
     "18392921485232704"
   ],
@@ -56,7 +56,7 @@
       "model": "eleven_v3"
     }
   },
-  "son_guncelleme": "2026-12-11T21:33:15",
+  "son_guncelleme": "2026-12-12T09:14:59",
   "karakter_profili": {
     "ana_karakter": {
       "isim": "Can",
@@ -88,5 +88,31 @@
     "atmosfer_efekti": "fener",
     "rig_profil_anahtari": "fenerci",
     "uretim": "llm-groq:openai/gpt-oss-20b"
-  }
+  },
+  "cast": [
+    {
+      "id": "mert",
+      "name": "Can",
+      "voice_role": "mert",
+      "elevenlabs_voice_id": null,
+      "portrait": "assets/portraits/mert_alpha.png",
+      "rig_profile": "fenerci"
+    },
+    {
+      "id": "bilinmeyen",
+      "name": "Ayşe",
+      "voice_role": "bilinmeyen",
+      "elevenlabs_voice_id": null,
+      "portrait": "assets/portraits/bilinmeyen_alpha.png",
+      "rig_profile": null
+    },
+    {
+      "id": "dis_ses",
+      "name": "Dış Ses",
+      "voice_role": "dis_ses",
+      "elevenlabs_voice_id": null,
+      "portrait": null,
+      "rig_profile": null
+    }
+  ]
 }

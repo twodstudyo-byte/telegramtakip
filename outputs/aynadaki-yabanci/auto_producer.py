@@ -391,6 +391,101 @@ def _mistral_modelleri(key):
     return out
 
 
+def senaryo_cilala(lines, bolum_no, onceki=None):
+    """2. adim editor cilasi: taslak diyaloglari dogal, akici sinematik Turkce konusma diline cevirir.
+
+    Zincir: Cerebras -> Groq -> SambaNova -> Mistral -> Gemini. Gecerli cikti yoksa None
+    doner (cagiran taslagi korur). Donus: lines listesi (speaker/shot/text/tts).
+    """
+    import urllib.request as _ur
+    env = ig.load_env()
+    draft = [{"speaker": d.get("speaker"), "shot": d.get("shot"),
+              "text": d.get("text"), "tts": d.get("tts")} for d in lines]
+    _kaz = (onceki or {}).get("kazanan")
+    prompt = (
+        f"Sen deneyimli senaryo editorusun. Bolum {bolum_no} taslagini cilala.\n"
+        f"TASLAK: {json.dumps(draft, ensure_ascii=False)}\n"
+        "Kurallar: speaker/shot sirasi BIREBIR ayni kalsin; her metni anlamini ve olay akisini bozmadan "
+        "dogal, akici, sinematik Turkce konusma diline cevir (kitabi/teknik ifadeleri gunluk konusma "
+        "Turkcesine yaklastir, diyaloglari nefes alabilir tut); toplam 88-112 kelimeyi koru; "
+        "son satir dogrudan soru + 'Yorumlara yaz!' ile bitsin; 'A mi B mi' kullanma; "
+        "tts alanindaki duygu etiketlerini koru/gelistir, text'lerde etiket olmasin."
+        + (f" Birinci satir '{_kaz} dediniz' bicimini korusun." if _kaz else "")
+        + "\nCikti SADECE su JSON biciminde olsun: {\"lines\":[{\"speaker\":...,\"shot\":...,\"text\":...,\"tts\":...}]}"
+    )
+    _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+           "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+    saglayicilar = []
+    for _ek, _me, _dm, _disc, _url in [
+        ("CEREBRAS_API_KEY", "CEREBRAS_MODEL", "llama-3.3-70b", _cerebras_modelleri,
+         "https://api.cerebras.ai/v1/chat/completions"),
+        ("GROQ_API_KEY", "GROQ_MODEL", "llama-3.3-70b-versatile", _groq_modelleri,
+         "https://api.groq.com/openai/v1/chat/completions"),
+        ("SAMBANOVA_API_KEY", "SAMBANOVA_MODEL", "Meta-Llama-3.3-70B-Instruct", _sambanova_modelleri,
+         "https://api.sambanova.ai/v1/chat/completions"),
+        ("MISTRAL_API_KEY", "MISTRAL_MODEL", "mistral-large-latest", _mistral_modelleri,
+         "https://api.mistral.ai/v1/chat/completions"),
+    ]:
+        _k = env.get(_ek)
+        if _k:
+            try:
+                _ms = list(dict.fromkeys([env.get(_me) or _dm] + _disc(_k)))[:2]
+            except Exception:
+                _ms = [env.get(_me) or _dm]
+            saglayicilar += [(_url, _k, _m) for _m in _ms]
+    for _url, _k, _m in saglayicilar:
+        for _fmt in (True, False):
+            body = {"model": _m,
+                    "messages": [{"role": "system", "content": "Sadece gecerli JSON dondur."},
+                                 {"role": "user", "content": prompt}],
+                    "temperature": 0.5, "max_tokens": 3072}
+            if _fmt:
+                body["response_format"] = {"type": "json_object"}
+            req = _ur.Request(_url, data=json.dumps(body).encode("utf-8"), method="POST",
+                              headers={"Authorization": f"Bearer {_k}", "Content-Type": "application/json",
+                                       "User-Agent": _UA, "Accept": "application/json"})
+            try:
+                with _ur.urlopen(req, timeout=180) as r:
+                    data = json.loads(r.read())
+                content = data["choices"][0]["message"]["content"]
+                parsed = json.loads(content[content.find("{"):content.rfind("}") + 1])
+                out = parsed.get("lines") or []
+                if len(out) == len(YENI_SEQ):
+                    print(f"Senaryo cilasi: {_url.split('/')[2]}:{_m}")
+                    return out
+            except Exception:
+                continue
+    _gk = env.get("GEMINI_API_KEY")
+    if _gk:
+        try:
+            _gmodels = list(dict.fromkeys([(env.get("GEMINI_MODEL") or "gemini-flash-latest"),
+                                           "gemini-flash-latest"] + _gemini_models_list(_gk, _ur)))[:3]
+        except Exception:
+            _gmodels = ["gemini-flash-latest"]
+        for _gm in _gmodels:
+            try:
+                _body = {"contents": [{"parts": [{"text": prompt}]}],
+                         "generationConfig": {"responseMimeType": "application/json",
+                                              "temperature": 0.5, "maxOutputTokens": 4096}}
+                _req = _ur.Request(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{_gm}:generateContent",
+                    data=json.dumps(_body).encode("utf-8"),
+                    headers={"x-goog-api-key": _gk, "Content-Type": "application/json",
+                             "User-Agent": _UA}, method="POST")
+                with _ur.urlopen(_req, timeout=180) as _r:
+                    _resp = json.loads(_r.read())
+                _txt = "".join(p.get("text", "") for p in
+                               _resp.get("candidates", [{}])[0].get("content", {}).get("parts", []))
+                parsed = json.loads(_txt[_txt.find("{"):_txt.rfind("}") + 1])
+                out = parsed.get("lines") or []
+                if len(out) == len(YENI_SEQ):
+                    print(f"Senaryo cilasi: gemini:{_gm}")
+                    return out
+            except Exception:
+                continue
+    return None
+
+
 def groq_senaryo_uret(bolum_no, guest_name=None, yeni=False, onceki=None):
     """Yeni modda dogrulama gecemezse sikilastirilmis talimatla toplam 3 kez dener."""
     if not yeni:
@@ -657,6 +752,34 @@ def _groq_senaryo_uret_tek(bolum_no, guest_name=None, yeni=False, onceki=None, e
         if not a_txt or not b_txt or len(a_txt) > 40 or len(b_txt) > 40 or a_txt == b_txt:
             print("Groq(yeni): A/B kart metinleri gecersiz, builtin kullaniliyor.")
             return None
+        # 2. ADIM (editor cilasi): taslak dogrulandiysa diyaloglari dogal konusma Turkcesine cilala
+        try:
+            _cilali = senaryo_cilala(lines, bolum_no, onceki)
+        except Exception as _ce:
+            print(f"Senaryo cilasi atlandi ({_ce}); taslak korunuyor.")
+            _cilali = None
+        if _cilali:
+            _ok = len(_cilali) == len(YENI_SEQ)
+            if _ok:
+                for _g, (_sp, _shot) in zip(_cilali, YENI_SEQ):
+                    if (_g.get("speaker") != _sp or _g.get("shot") != _shot
+                            or "[" in str(_g.get("text", "")) or "]" in str(_g.get("text", ""))):
+                        _ok = False
+                        break
+                _w = sum(len(str(_x.get("text", "")).split()) for _x in _cilali)
+                _last = str(_cilali[-1].get("text", ""))
+                if not (85 <= _w <= 115) or "?" not in _last or "yorumlara yaz" not in _last.lower():
+                    _ok = False
+                if _ok and (onceki or {}).get("kazanan"):
+                    _first = _norm(_cilali[0].get("text", ""))
+                    _harf = str(onceki.get("kazanan")).lower()
+                    if f"{_harf} dediniz" not in _first and f"{_harf} dedin" not in _first:
+                        _ok = False
+            if _ok:
+                lines = _cilali
+                print("Senaryo 2. adim cilasi uygulandi.")
+            else:
+                print("Senaryo cilasi dogrulamayi gecemedi; taslak korunuyor.")
         out = []
         for got, (sp, shot) in zip(lines, YENI_SEQ):
             spd = 1.08 if sp == "bilinmeyen" else 1.12
@@ -858,6 +981,119 @@ def _profil_yedek(state, seri_adi, available):
     return prof if _profil_gecerli(prof, available) else None
 
 
+def cast_sagla(state=None):
+    """Coklu karakter kadrosu: hikaye_durumu.cast (id -> isim/ses/portre/rig).
+
+    karakter_profili'nden turetilir; varsa dokunulmaz. Speaker id'leri mevcut
+    mert/bilinmeyen/dis_ses uyumlulugu korur (isimler profilden gelir).
+    """
+    try:
+        st = ig.load_state() if state is None else state
+    except Exception:
+        return []
+    if st.get("cast"):
+        return st["cast"]
+    prof = st.get("karakter_profili") or {}
+    ana = prof.get("ana_karakter") or {}
+    iki = prof.get("ikinci_karakter") or {}
+    pal = st.get("sahne_paleti") or {}
+    cast = [
+        {"id": "mert", "name": ana.get("isim") or "Ana Karakter", "voice_role": "mert",
+         "elevenlabs_voice_id": None, "portrait": "assets/portraits/mert_alpha.png",
+         "rig_profile": pal.get("rig_profil_anahtari")},
+        {"id": "bilinmeyen", "name": iki.get("isim") or "Bilinmeyen", "voice_role": "bilinmeyen",
+         "elevenlabs_voice_id": None, "portrait": "assets/portraits/bilinmeyen_alpha.png", "rig_profile": None},
+        {"id": "dis_ses", "name": "Dış Ses", "voice_role": "dis_ses",
+         "elevenlabs_voice_id": None, "portrait": None, "rig_profile": None},
+    ]
+    st["cast"] = cast
+    try:
+        ig.save_state(st, "cast_uretildi")
+    except Exception:
+        pass
+    print(f"Cast uretildi: {[c['name'] for c in cast]}")
+    return cast
+
+
+def _portreyi_seffaflastir(raw_path, out_path):
+    """Duvar/duz arka plan rengini kose orneginden uzaklikla alpha maskeye cevirir."""
+    import numpy as _np
+    from PIL import Image, ImageFilter
+    im = Image.open(raw_path).convert("RGB")
+    arr = _np.asarray(im).astype(_np.float32)
+    corners = _np.array([arr[0, 0], arr[0, -1], arr[-1, 0], arr[-1, -1]], dtype=_np.float32)
+    bg = corners.mean(axis=0)
+    dist = _np.sqrt(((arr - bg) ** 2).sum(axis=2))
+    alpha = _np.clip((dist - 35.0) / 70.0, 0, 1)
+    rgba = _np.dstack([arr, alpha * 255]).astype(_np.uint8)
+    out = Image.fromarray(rgba, "RGBA")
+    out.putalpha(out.split()[3].filter(ImageFilter.GaussianBlur(1.5)))
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    out.save(out_path)
+    return out_path
+
+
+def karakter_portreleri_sagla(cast, atla=False):
+    """Cast karakterleri icin Pollinations havuzundan portre uretir, alpha PNG kaydeder.
+
+    Var olan portreler atlanir; uretilemezse rig kukla ile devam edilir (hata firlatmaz).
+    """
+    if atla:
+        print("Portre adimi atlandi (--portre-atla).")
+        return []
+    if not cast:
+        return []
+    sys.path.insert(0, SRC)
+    try:
+        import gemini_bg as _gb
+    except Exception as e:
+        print(f"UYARI: portre motoru yuklenemedi ({e}); rig kuklalar kullanilacak.")
+        return []
+    if not _gb.pollinations_keys():
+        print("UYARI: POLLINATIONS_API_KEY yok; portreler atlaniyor, rig kuklalar kullanilacak.")
+        return []
+    try:
+        prof = (ig.load_state().get("karakter_profili") or {})
+    except Exception:
+        prof = {}
+    uretilen = []
+    for ch in cast:
+        if not ch.get("portrait"):
+            continue
+        alpha_path = os.path.join(BASE, ch["portrait"])
+        if os.path.exists(alpha_path):
+            continue
+        if ch["id"] == "mert":
+            a = prof.get("ana_karakter") or {}
+            desc = (f"{a.get('cinsiyet', '')}, {a.get('yas_grubu', '')} age, {a.get('sac_stili', '')} hair, "
+                    f"{a.get('sakal_biyik', '')} beard, wearing {a.get('kiyafet_tipi', '')}, accessory {a.get('aksesuar', '')}")
+        elif ch["id"] == "bilinmeyen":
+            iki = prof.get("ikinci_karakter") or {}
+            desc = f"{iki.get('gorunum_ozeti', '')}, mysterious figure, role: {iki.get('rol', '')}"
+        else:
+            desc = "mysterious character"
+        prompt = ("2D graphic novel thriller character portrait, dark moody lighting, clean background, "
+                  f"head-and-shoulders portrait of {ch.get('name')}, {desc}, facing camera, "
+                  "plain solid very dark background, highly detailed, no text")
+        raw_path = os.path.join(BASE, "assets", "portraits", f"{ch['id']}.png")
+        try:
+            data, src = _gb.gen_pollinations(prompt)
+        except Exception as e:
+            print(f"Portre {ch['id']} uretilemedi ({e}); rig kukla kullanilacak.")
+            continue
+        os.makedirs(os.path.dirname(raw_path), exist_ok=True)
+        open(raw_path, "wb").write(data)
+        try:
+            _portreyi_seffaflastir(raw_path, alpha_path)
+            uretilen.append(alpha_path)
+            print(f"Portre hazir: {alpha_path} ({src})")
+        except Exception as e:
+            print(f"UYARI: portre seffaflastirilamadi {ch['id']} ({e}); ham gorsel: {raw_path}")
+        import time as _t
+        _t.sleep(2.5)
+    return uretilen
+
+
 def seri_profilini_sagla(seri_adi=None, groq=True):
     """hikaye_durumu.json'da karakter_profili + sahne_paleti yoksa uretir (LLM -> yedek).
 
@@ -870,6 +1106,7 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
         return {}
     mevcut = state.get("karakter_profili") or {}
     if (mevcut.get("ana_karakter") or {}).get("isim") and state.get("sahne_paleti"):
+        cast_sagla(state)
         return mevcut
     available = _rig_profiller()
     prof = None
@@ -948,6 +1185,7 @@ def seri_profilini_sagla(seri_adi=None, groq=True):
     state["sahne_paleti"] = {**prof["mekan_paleti"], "rig_profil_anahtari": prof["rig_profil_anahtari"],
                              "uretim": prof.get("uretim", "yedek-deterministik")}
     ig.save_state(state, "karakter_profili_uretildi")
+    cast_sagla(state)
     print(f"Profil uretildi ({prof.get('uretim')}): ana={prof['ana_karakter']['isim']} "
           f"rig={prof['rig_profil_anahtari']} mekan={prof['mekan_paleti']['mekan_adi']!r} "
           f"atmosfer={prof['mekan_paleti']['atmosfer_efekti']}")
@@ -1248,6 +1486,7 @@ def main():
                     help="Yalniz karakter_profili + sahne_paleti uret/guncelle ve cik")
     ap.add_argument("--stt-atla", action="store_true", help="STT/Whisper kapisini atla (sure kapisi yine uygulanir)")
     ap.add_argument("--bg-atla", action="store_true", help="AI arka plan uretimini atla (painterly/mevcut dosyalar)")
+    ap.add_argument("--portre-atla", action="store_true", help="Cast portre uretimini atla (rig kukla kullanilir)")
     ap.add_argument("--atla-ses", action="store_true")
     ap.add_argument("--atla-render", action="store_true")
     ap.add_argument("--sadece-kapak", action="store_true", help="Ses/render atla, yalniz kapak uret")
@@ -1278,6 +1517,8 @@ def main():
     guest, meta = None, {}
     if not args.sadece_kapak:
         profil = seri_profilini_sagla(args.seri_adi, groq=not args.groq_atla)
+        _cast = cast_sagla()
+        karakter_portreleri_sagla(_cast, atla=args.portre_atla)
         if profil:
             onceki["karakter_profili"] = {"ana_karakter": profil.get("ana_karakter") or {},
                                           "ikinci_karakter": profil.get("ikinci_karakter") or {}}

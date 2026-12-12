@@ -78,11 +78,29 @@ def api(key, method, path, body=None):
         raise
 
 
+def _cast_ses_override(chosen, by_id):
+    """hikaye_durumu cast'taki elevenlabs_voice_id tanimliysa rol sesini onunla degistirir."""
+    try:
+        st = json.load(open(os.path.join(EP, "hikaye_durumu.json"), encoding="utf-8"))
+    except Exception:
+        return chosen
+    by_id = by_id or {}
+    for ch in (st.get("cast") or []):
+        role = ch.get("id")
+        vid = ch.get("elevenlabs_voice_id") or ch.get("ses_id")
+        if role in chosen and vid:
+            info = by_id.get(str(vid)) or {}
+            chosen[role] = {"id": str(vid), "name": info.get("name") or chosen.get(role, {}).get("name"),
+                            "labels": info.get("labels")}
+            print(f"Cast sesi [{role}]: {chosen[role]['name']} ({vid})")
+    return chosen
+
+
 def pick_voices(key):
     """Turkce tonlamasi en dogal ve dinamik sesleri sec (Mert, Dis Ses, Bilinmeyen)."""
     cached = os.path.join(VOICE_DIR, "voices_v2.json")
     if os.path.exists(cached):
-        return json.load(open(cached, encoding="utf-8"))
+        return _cast_ses_override(json.load(open(cached, encoding="utf-8")), None)
 
     voices = json.loads(api(key, "GET", "/v2/voices?show_legacy=false"))["voices"]
     by_id = {v["voice_id"]: v for v in voices}
@@ -108,6 +126,7 @@ def pick_voices(key):
                 v = pool[idx % len(pool)]
                 chosen[role] = {"id": v["voice_id"], "name": v["name"], "labels": v.get("labels")}
 
+    chosen = _cast_ses_override(chosen, by_id)
     json.dump(chosen, open(cached, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     for role, info in chosen.items():
         print(f"Ses [{role}]: {info['name']} ({info['id']})")

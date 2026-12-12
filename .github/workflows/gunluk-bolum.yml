@@ -95,7 +95,7 @@ jobs:
         run: |
           git config user.name "2D Studyo Bot"
           git config user.email "bot@twodstudyo.local"
-          git add data/replied_comments.json outputs/bolum-1/assets/bg/ 2>/dev/null || true
+          git add data/replied_comments.json outputs/bolum-1/assets/bg/ outputs/bolum-1/assets/portraits/ 2>/dev/null || true
           git add outputs/bolum-1/hikaye_durumu.json outputs/bolum-1/kartlar.json outputs/bolum-1/stt_raporu.json outputs/bolum-1/son_uretim.json outputs/bolum-1/groq_senaryo_bolum*.json || true
           if git diff --cached --quiet; then
             echo "Kaydedilecek durum degisikligi yok."
