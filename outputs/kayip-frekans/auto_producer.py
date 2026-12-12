@@ -1454,6 +1454,13 @@ def _son_medya_kaydet(mp4, kapak, bolum_no, seri_adi, baslik):
         _kok = os.path.dirname(_ust) if os.path.basename(_ust) == "outputs" else _ust
         _dizin = os.path.join(_kok, "data", "media_tmp")
         os.makedirs(_dizin, exist_ok=True)
+        # Eski bolum dosyasini asla isaretleme: kaynak dosya bu bolume ait olmali.
+        import re as _re_mp4
+        _ad = os.path.basename(str(mp4 or ""))
+        _m_ep = _re_mp4.search(r"bolum(\d+)_final", _ad)
+        if _m_ep and int(_m_ep.group(1)) != int(bolum_no):
+            print(f"UYARI: kaynak MP4 bolum uyumsuzlugu ({_ad} != bolum{bolum_no}); onay kaydi yazilmadi.")
+            return None
         _mp4_rel, _kapak_rel = None, None
         if mp4 and os.path.exists(mp4):
             _sh.copyfile(mp4, os.path.join(_dizin, "son_bolum.mp4"))
@@ -1467,9 +1474,21 @@ def _son_medya_kaydet(mp4, kapak, bolum_no, seri_adi, baslik):
             _mevcut = json.load(open(_kayit_yolu, encoding="utf-8")) or {}
         except Exception:
             pass
+        _aciklama = f"{baslik or ''}".strip()
+        try:
+            _st = ig.load_state()
+            _sec = _st.get("secenekler") or {}
+            if _sec.get("A") and _sec.get("B"):
+                _aciklama = (_aciklama + f"\nA) {_sec['A']}\nB) {_sec['B']}").strip()
+        except Exception:
+            pass
+        _mevcut["durum"] = "bekliyor"
         _mevcut["pending"] = {
+            "durum": "bekliyor",
             "folder": os.path.abspath(BASE), "mp4": _mp4_rel, "kapak": _kapak_rel,
+            "video_yolu": _mp4_rel, "kapak_yolu": _kapak_rel,
             "seri_adi": seri_adi, "seri_no": 1, "bolum_no": int(bolum_no), "baslik": baslik or "",
+            "aciklama": _aciklama,
             "created_at": _dt.now().isoformat(timespec="seconds"),
             "expires_at": (_dt.now() + _td(hours=2)).isoformat(timespec="seconds"),
             "kurtarma": "producer_son_medya"}

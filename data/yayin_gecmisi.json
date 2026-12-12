@@ -36,10 +36,11 @@
   },
   {
     "platform": "instagram",
-    "bolum_no": 2,
+    "bolum_no": 1,
     "baslik": "ZEYNEP SİLAHINI ÇEKTİ Mİ?",
     "media_id": "17940213717413227",
-    "yukleme_at": "2026-12-12T18:07:55.119381+00:00"
+    "yukleme_at": "2026-12-12T18:07:55.119381+00:00",
+    "duzeltme": "icerik bolum1 dosyasiydi; bolum_no 1 olarak duzeltildi"
   },
   {
     "platform": "youtube",

@@ -449,10 +449,15 @@ def izleme_kaydet_ve_gonder(folder, mp4, kapak, seri_adi=None, seri_no=1, bolum_
         return None
     expires = (datetime.now() + timedelta(hours=2)).isoformat(timespec="seconds")
     state = load_pending()
+    state["durum"] = "bekliyor"
     state["pending"] = {
+        "durum": "bekliyor",
         "folder": os.path.abspath(folder), "mp4": os.path.abspath(mp4) if mp4 else None,
         "kapak": os.path.abspath(kapak) if kapak else None,
+        "video_yolu": os.path.abspath(mp4) if mp4 else None,
+        "kapak_yolu": os.path.abspath(kapak) if kapak else None,
         "seri_adi": seri_adi, "seri_no": seri_no, "bolum_no": bolum_no, "baslik": baslik,
+        "aciklama": "",
         "created_at": datetime.now().isoformat(timespec="seconds"), "expires_at": expires,
     }
     save_pending(state)
@@ -689,6 +694,26 @@ def publish_pending(cfg):
         return None, "Bekleyen video yok."
     # JSON'daki ham /home/runner/work/... yollari asla dogrudan kullanilmaz:
     pend = _pend_yollarini_coz(pend)
+    # Bolum/dosya uyumu: pending bolumuyle dosya adi bolumu uyusmazsa yukleme.
+    try:
+        _ep_pend = int(pend.get("bolum_no") or pend.get("bolum_id") or 0)
+    except Exception:
+        _ep_pend = 0
+    _m_ep_dosya = re.search(r"bolum(\d+)_final", os.path.basename(str(pend.get("mp4") or "")))
+    if _ep_pend and _m_ep_dosya and int(_m_ep_dosya.group(1)) != _ep_pend:
+        _uyumsuz = (f"Bölüm uyumsuzluğu engellendi: kayıt Bölüm {_ep_pend} ama dosya "
+                    f"Bölüm {_m_ep_dosya.group(1)} ({os.path.basename(str(pend.get('mp4') or ''))}).")
+        print(f"BOLUM UYUMSUZLUGU: {_uyumsuz}", flush=True)
+        state.pop("pending", None)
+        state["son_yayin"] = {"durum": "engellendi", "bolum_no": _ep_pend, "aciklama": _uyumsuz,
+                              "yayin_at": datetime.now().isoformat(timespec="seconds")}
+        save_pending(state)
+        try:
+            if cfg.get("token") and cfg.get("admin"):
+                send_message(cfg, cfg["admin"], _uyumsuz)
+        except Exception:
+            pass
+        return None, _uyumsuz
     # Cift-yayin kilidi: bolum daha once yayinlandiysa asla tekrar yukleme.
     _kilitli, _kilit_mesaj, _son_bolum = _yayin_kilidi_kontrol(pend, state)
     if _kilitli:
@@ -775,23 +800,81 @@ def publish_pending(cfg):
     return mid, permalink
 
 
+def _son_yayinlanan_bolum_sayisi():
+    """hikaye_durumu.json'dan son yayinlanan bolum (serisi_status + premieres)."""
+    _son = 0
+    try:
+        _hd = json.load(open(os.path.join(BASE, "hikaye_durumu.json"), encoding="utf-8"))
+        for _v in ((_hd.get("series_status") or {}).values()):
+            try:
+                _son = max(_son, int((_v or {}).get("son_yayinlanan_bolum") or 0))
+            except Exception:
+                pass
+        for _p in (_hd.get("published_premieres") or []):
+            if isinstance(_p, dict) and _p.get("bolum") is not None:
+                try:
+                    _son = max(_son, int(_p["bolum"]))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return _son or 1
+
+
+def _onayi_bosalt(son=None):
+    """Onay kaydini kesin bos duruma sabitler: {"durum": "bos", "son_yayinlanan_bolum": N}.
+
+    Yerel STATE_PATH + GitHub data/onay_bekleyen.json (save_pending uzerinden)
+    ayni anda guncellenir. Zaten bos ise tekrar PUT spam'i yapmaz.
+    """
+    _son = int(son or _son_yayinlanan_bolum_sayisi() or 1)
+    _bos = {"durum": "bos", "son_yayinlanan_bolum": _son}
+    try:
+        if load_pending() == _bos:
+            return _bos
+    except Exception:
+        pass
+    try:
+        save_pending(dict(_bos))
+    except Exception as e:
+        print(f"UYARI: onay dosyasi bosaltilemedi: {e}", flush=True)
+    return _bos
+
+
 def check_pending_expiry(cfg):
     state = load_pending()
     pend = state.get("pending")
     if not pend:
+        # Gecerli pending yok: dosyayi (bir kez) bos duruma sabitle, mesaj yok.
+        if state.get("durum") != "bos" or state.get("son_yayinlanan_bolum") is None:
+            _onayi_bosalt()
         return
     try:
         exp = datetime.fromisoformat(pend["expires_at"])
     except Exception:
+        _onayi_bosalt()
         return
-    if datetime.now() >= exp:
-        print("Telegram pending suresi doldu, otomatik yayinlaniyor...")
+    if datetime.now() < exp:
+        return
+    print("Telegram pending suresi doldu, otomatik yayinlaniyor...", flush=True)
+    mid, link = None, None
+    try:
+        mid, link = publish_pending(cfg)
+    except Exception as e:
+        print("Otomatik yayin hatasi:", e, flush=True)
+    finally:
+        # Yayinlandi / kilitlendi / kuru calisma / gecersiz: her durumda kesin sifirla.
+        _onayi_bosalt()
+    _link = str(link or "").strip()
+    _gecerli = bool(mid or (_link and _link != "None" and "engellendi" not in _link
+                             and "Bekleyen video yok" not in _link))
+    if _gecerli:
         try:
-            mid, link = publish_pending(cfg)
             send_message(cfg, cfg["admin"],
-                         f"2 saat doldu, videoyu otomatik yayınladım.\n{link or mid}")
-        except Exception as e:
-            print("Otomatik yayin hatasi:", e)
+                         f"2 saat doldu, videoyu otomatik yayınladım.\n{_link or mid}")
+        except Exception:
+            pass
+    # Gecersiz/kilitli/kuru durumda "None" linkli mesaj ASLA gonderilmez.
 
 
 # ---------------- araclar (tools) ----------------
