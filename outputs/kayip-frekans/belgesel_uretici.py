@@ -43,6 +43,7 @@ GENISLIK, YUKSEKLIK = 1920, 1080
 MIN_SURE_SN = 495.0      # 8:15 (mid-roll esigi 8:00'in guvenli ustu)
 HEDEF_MIN_SN = 505.0
 SAHNE_DAGILIM = [5, 4, 4, 5, 4, 4]  # 6 bolum, toplam 26 sahne (22-28 araligi)
+_GEMINI_429 = {"var": False}  # ilk 429'dan sonra kalan sahnelerde Gemini denenmez (hiz korumasi)
 
 
 def _ffmpeg():
@@ -213,6 +214,24 @@ def _wav_yaz(yol, veri, sr=SR):
         wf.writeframes((__import__("numpy").clip(veri, -1, 1) * 32767).astype("<i2").tobytes())
 
 
+def _crossfade_birlestir(wavlar, ms=15):
+    """Parcalari 15 ms mikro crossfade ile birlestirir (ton kaymasi/dikisti olmaz)."""
+    import numpy as np
+    if not wavlar:
+        return np.zeros(1, dtype=np.float32)
+    n = int(ms / 1000 * SR)
+    sonuc = wavlar[0].astype(np.float32)
+    for v in wavlar[1:]:
+        v = v.astype(np.float32)
+        if n <= 0 or len(sonuc) < n or len(v) < n:
+            sonuc = np.concatenate([sonuc, v])
+            continue
+        ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
+        karm = sonuc[-n:] * (1 - ramp) + v[:n] * ramp
+        sonuc = np.concatenate([sonuc[:-n], karm, v[n:]])
+    return sonuc
+
+
 def tts_bolum(metin, cikti_wav, env):
     """ElevenLabs ile bolum seslendirir (cumle bazli parcalar -> tek wav)."""
     import subprocess
@@ -244,25 +263,23 @@ def tts_bolum(metin, cikti_wav, env):
     for i, p in enumerate(parcalar):
         mp3 = os.path.join(tmpdir, f"p{i}.mp3")
         wavp = os.path.join(tmpdir, f"p{i}.wav")
+        # Ton devamliligi: onceki/sonraki parca baglami (previous_text/next_text)
+        govde = {"text": p, "model_id": "eleven_multilingual_v2",
+                 "voice_settings": {"stability": 0.45, "similarity_boost": 0.78,
+                                    "style": 0.35, "use_speaker_boost": True, "speed": 0.94}}
+        if i > 0:
+            govde["previous_text"] = parcalar[i - 1][-500:]
+        if i + 1 < len(parcalar):
+            govde["next_text"] = parcalar[i + 1][:500]
         r = _rq.post(f"https://api.elevenlabs.io/v1/text-to-speech/{ses_id}?output_format=mp3_44100_128",
                      headers={"xi-api-key": key, "Content-Type": "application/json"},
-                     json={"text": p, "model_id": "eleven_multilingual_v2",
-                           "voice_settings": {"stability": 0.45, "similarity_boost": 0.78,
-                                              "style": 0.35, "use_speaker_boost": True, "speed": 0.94}},
-                     timeout=300)
+                     json=govde, timeout=300)
         r.raise_for_status()
         open(mp3, "wb").write(r.content)
         subprocess.run([_ffmpeg(), "-y", "-v", "error", "-i", mp3, "-ar", str(SR), "-ac", "1", wavp], check=True)
         veri, _ = _wav_oku(wavp)
         wavlar.append(veri)
-    bosluk = np.zeros(int(0.35 * SR), dtype=np.float32)
-    birlesik = []
-    for i, v in enumerate(wavlar):
-        if i:
-            birlesik.append(bosluk)
-        birlesik.append(v)
-    import numpy as _np
-    _wav_yaz(cikti_wav, _np.concatenate(birlesik) if birlesik else _np.zeros(1, dtype=_np.float32))
+    _wav_yaz(cikti_wav, _crossfade_birlestir(wavlar, ms=15))
     return cikti_wav
 
 
@@ -360,7 +377,7 @@ def gorsel_uret(prompt, cikti, env):
     try:
         import gemini_bg as gb
         key = (env.get("GEMINI_API_KEY") or "").strip()
-        if key:
+        if key and not _GEMINI_429["var"]:
             try:
                 data, _src = gb.gen_gemini(key, prompt, "gemini-3-pro-image", "16:9")
                 gb.save_bytes(data, os.path.join(os.path.dirname(cikti), "_g"))  # dogrula
@@ -368,6 +385,11 @@ def gorsel_uret(prompt, cikti, env):
                 return cikti
             except Exception as e:
                 print(f"  [gorsel] Gemini atlandi: {e}", flush=True)
+                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or "Too Many Requests" in str(e):
+                    _GEMINI_429["var"] = True
+                    print("  [gorsel] Gemini 429 alindi; kalan sahneler dogrudan Pollinations ile uretilecek.", flush=True)
+        elif _GEMINI_429["var"]:
+            print("  [gorsel] Gemini 429 kilidi aktif; Pollinations'a geciliyor.", flush=True)
         data, _src = gb.gen_pollinations(prompt, width=1920, height=1080)
         open(cikti, "wb").write(data)
         return cikti
@@ -536,6 +558,31 @@ def aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar):
 
 
 # ---------------- ana akis ----------------
+def _telegram_bildir(env, kapak, baslik, url):
+    """Yayinlanan belgeseli Telegram'a kapak + canli link ile bildirir (best-effort)."""
+    token = (env.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat = (env.get("TELEGRAM_CHAT_ID") or env.get("TELEGRAM_ADMIN_ID") or "").strip()
+    if not token or not chat:
+        return False
+    try:
+        import requests as _rq
+        metin = f"Belgesel yayınlandı: {baslik}\n{url}"
+        if kapak and os.path.exists(kapak):
+            with open(kapak, "rb") as f:
+                r = _rq.post(f"https://api.telegram.org/bot{token}/sendPhoto",
+                             data={"chat_id": chat, "caption": metin},
+                             files={"photo": (os.path.basename(kapak), f, "image/jpeg")}, timeout=120)
+        else:
+            r = _rq.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                         json={"chat_id": chat, "text": metin}, timeout=60)
+        r.raise_for_status()
+        print("Telegram bildirimi gonderildi.", flush=True)
+        return True
+    except Exception as e:
+        print(f"UYARI: Telegram bildirimi basarisiz: {e}", flush=True)
+        return False
+
+
 def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, env=None):
     env = env or ig.load_env()
     if not konu:
@@ -603,6 +650,9 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
         sys.path.insert(0, HERE)
         import youtube_yukleyici as yt
         sonuc_detay["yayin"] = yt.yukle_uzun(mp4, baslik, aciklama, thumbnail_path=kapak)
+        if (sonuc_detay["yayin"] or {}).get("durum") == "yuklendi":
+            sonuc_detay["telegram_bildirimi"] = _telegram_bildir(
+                env, kapak, baslik, sonuc_detay["yayin"].get("url") or "")
     return sonuc_detay
 
 

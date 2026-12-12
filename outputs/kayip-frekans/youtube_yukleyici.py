@@ -189,15 +189,59 @@ def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public", 
         return {"durum": "hata", "hata": f"{type(e).__name__}: {str(e)[:300]}"}
 
 
+def _slug(metin):
+    t = str(metin or "").replace("İ", "i").replace("I", "ı").lower()
+    for a, b in (("ş", "s"), ("ğ", "g"), ("ü", "u"), ("ö", "o"), ("ç", "c"), ("ı", "i")):
+        t = t.replace(a, b)
+    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+
+
+def _belgesel_kilit_kontrol(baslik):
+    """Belgesel ayri kilidi: dizi bolum kilidi UYGULANMAZ.
+
+    Yalnizca tam baslik eslesmesi (data/yayin_gecmisi.json, platform=youtube)
+    veya belgesel slug/eslesmesi (data/belgesel_gecmisi.json konu/baslik)
+    durumunda kilitler. Boylece "Bolum 1: Giris" iceren belgesel basliklari
+    dizi bolum kilidine (bolum_no <= son) takilmaz.
+    """
+    _norm = " ".join(str(baslik or "").lower().split())
+    _slug_b = _slug(baslik)
+    if not _norm:
+        return None
+    for _e in _gecmis_oku():
+        if str(_e.get("platform") or "") != "youtube":
+            continue
+        if " ".join(str(_e.get("baslik") or "").lower().split()) == _norm:
+            return {"durum": "kilitli",
+                    "neden": "Zaten yayinlandi - kilitli (belgesel tam baslik eslesmesi: yayin_gecmisi)",
+                    "bolum_no": 0}
+    _kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    try:
+        _bg = json.load(open(os.path.join(_kok, "data", "belgesel_gecmisi.json"), encoding="utf-8"))
+    except Exception:
+        _bg = {}
+    _adaylar = list(_bg.get("islenen_konular") or [])
+    for _k in (_bg.get("kayitlar") or []):
+        if isinstance(_k, dict):
+            _adaylar += [_k.get("konu") or "", _k.get("baslik") or ""]
+    for _a in _adaylar:
+        if _a and (_slug(_a) == _slug_b or " ".join(str(_a).lower().split()) == _norm):
+            return {"durum": "kilitli",
+                    "neden": "Zaten yayinlandi - kilitli (belgesel slug/baslik eslesmesi: belgesel_gecmisi)",
+                    "bolum_no": 0}
+    return None
+
+
 def yukle_uzun(video_path, baslik, aciklama="", etiketler=None, thumbnail_path=None, bolum_no=None):
     """Uzun format (belgesel) videosunu Shorts etiketi olmadan yukler.
 
     Aciklamaya zaman damgali chapters blogu aynen yazilir; thumbnail verilirse
-    yukleme sonrasi thumbnails.set ile kapak atanir. Merkezi cift-yayin kilidi
-    yukle() ile ayni kurallarla en basta calisir (data/yayin_gecmisi.json).
+    yukleme sonrasi thumbnails.set ile kapak atanir. Belgesel ayri kilidi en
+    basta calisir: dizi bolum kilidi (bolum_no <= son) UYGULANMAZ, yalnizca
+    belgesel slug / tam baslik eslesmesi kontrol edilir.
     Donus: {"durum": "yuklendi"|"atlandi"|"hata"|"kilitli", ...} (raise etmez).
     """
-    _kilit = _kilit_kontrol(video_path, baslik, aciklama, bolum_no)
+    _kilit = _belgesel_kilit_kontrol(baslik)
     if _kilit:
         print(f"Zaten yayinlandi - kilitli: {_kilit['neden']}", flush=True)
         return _kilit
@@ -252,7 +296,8 @@ def yukle_uzun(video_path, baslik, aciklama="", etiketler=None, thumbnail_path=N
             except Exception as e:
                 sonuc["thumbnail"] = False
                 sonuc["thumbnail_hata"] = str(e)[:220]
-        _gecmise_yaz(baslik, _bolum_no_bul(video_path, baslik, aciklama, bolum_no), vid)
+        # Belgesel kaydi bolum numarasi tasimaz (0): dizi bolum kilidini kirletmez.
+        _gecmise_yaz(baslik, 0, vid)
         print(f"youtube_yukleyici_uzun OK: {vid}")
         return sonuc
     except Exception as e:

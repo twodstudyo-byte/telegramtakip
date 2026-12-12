@@ -30,7 +30,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GECMIS_YOL = os.path.join(ROOT, "data", "belgesel_gecmisi.json")
 
-TRENDS_URL = "https://trends.google.com/trends/api/feedcollection/dailytrends?hl=tr&tz=-180&geo=TR&num=20"
+# Eski uc 404 veriyor; aktif Google News TR RSS akislari kullanilir (canli dogrulandi).
+TREND_RSS = [
+    ("Google News TR Gundem", "https://news.google.com/rss?hl=tr&gl=TR&ceid=TR:tr"),
+    ("Google News TR Arama", "https://news.google.com/rss/search?q=turkiye&hl=tr&gl=TR&ceid=TR:tr"),
+]
 RSS_KAYNAKLARI = [
     ("NTV Bilim", "https://www.ntv.com.tr/rss/bilim"),
     ("NTV Teknoloji", "https://www.ntv.com.tr/rss/teknoloji"),
@@ -69,20 +73,32 @@ def _http_get_xml(url):
     return r.content
 
 
-def trends_turkiye():
-    """Google Trends gunluk akisindan (geo=TR) basliklari ceker."""
+def _rss_oku(url, kaynak):
+    data = _http_get_xml(url)
+    kok = ET.fromstring(data)
     out = []
-    try:
-        data = _http_get_xml(TRENDS_URL)
-        kok = ET.fromstring(data)
-        for item in kok.iter("item"):
-            t = (item.findtext("title") or "").strip()
-            link = (item.findtext("link") or "").strip()
-            acik = re.sub(r"<[^>]+>", " ", item.findtext("description") or "").strip()
-            if t:
-                out.append({"baslik": t, "link": link, "ozet": acik[:300], "kaynak": "Google Trends TR"})
-    except Exception as e:
-        print(f"UYARI: Google Trends cekilemedi ({e})", flush=True)
+    for item in kok.iter("item"):
+        t = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        acik = re.sub(r"<[^>]+>", " ", item.findtext("description") or "").strip()
+        acik = re.sub(r"\s+", " ", acik).strip()
+        if t:
+            out.append({"baslik": t, "link": link, "ozet": acik[:300], "kaynak": kaynak})
+    return out
+
+
+def trends_turkiye():
+    """Aktif Google News Turkiye akislarindan (RSS) gundem basliklarini ceker.
+
+    Eski ucu 404 verdigi icin yerine canli
+    dogrulanmis Google News TR RSS akislari kullanilir.
+    """
+    out = []
+    for ad, url in TREND_RSS:
+        try:
+            out.extend(_rss_oku(url, ad))
+        except Exception as e:
+            print(f"UYARI: trend kaynagi {ad} cekilemedi ({e})", flush=True)
     return out
 
 
@@ -90,14 +106,7 @@ def rss_haberler():
     out = []
     for ad, url in RSS_KAYNAKLARI:
         try:
-            data = _http_get_xml(url)
-            kok = ET.fromstring(data)
-            for item in kok.iter("item"):
-                t = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                acik = re.sub(r"<[^>]+>", " ", item.findtext("description") or "").strip()
-                if t:
-                    out.append({"baslik": t, "link": link, "ozet": acik[:300], "kaynak": ad})
+            out.extend(_rss_oku(url, ad))
         except Exception as e:
             print(f"UYARI: RSS {ad} cekilemedi ({e})", flush=True)
     return out
