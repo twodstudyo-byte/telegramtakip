@@ -480,19 +480,19 @@ def _yuz_animasyonu(cv, shot, t, xform, amp, blink, freeze=False):
         _fy1 = min(H, int((_fy + _fh - y0) * H / wh))
         mx0 = max(0, mx0); my0 = max(0, my0); mx1 = min(W, mx1)
         if mx1 - mx0 > 10 and _fy1 - my0 > 14:
-            _dy = int(17 * amp)
+            _dy = int(9 * amp)
             _cy0 = my1 - max(4, int((my1 - my0) * 0.25))
             if _fy1 - _cy0 > 8 and _dy > 1:
                 _cene = cv.crop((mx0, _cy0, mx1, _fy1))
                 _yumusak_yapistir(cv, _cene, mx0, _cy0 + _dy)
             _ew = max(8, int((mx1 - mx0) * 0.62))
-            _eh = max(4, int((my1 - my0) * (0.35 + 0.85 * amp)))
+            _eh = max(4, int((my1 - my0) * (0.22 + 0.45 * amp)))
             _cxm = (mx0 + mx1) // 2
             _cym = (my0 + my1) // 2
             _golge = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             _gd = ImageDraw.Draw(_golge)
             _gd.ellipse([_cxm - _ew // 2, _cym - _eh // 2, _cxm + _ew // 2, _cym + _eh // 2],
-                        fill=(24, 9, 9, int(235 * min(1.0, amp + 0.15))))
+                        fill=(24, 9, 9, int(205 * min(1.0, amp + 0.15))))
             cv.alpha_composite(_golge.filter(ImageFilter.GaussianBlur(3)))
     if blink > 0.05 and not freeze:
         _ten = yuz.get("ten", (214, 164, 128))
@@ -973,7 +973,7 @@ def draw_phone_ui(cv, t, it):
                   outline=(220, 62, 62, int(160 * (1 - pr))), width=4)
 
 
-def (draw_rain_overlay(cv, t) if _dis_mekan_mi(shot) else None):
+def draw_rain_overlay(cv, t):
     """Hareketli yagmur seritleri (statik ekran yasagi: her karede mikro-hareket)."""
     ov = Image.new("RGBA", cv.size, (0, 0, 0, 0))
     od = ImageDraw.Draw(ov)
@@ -1107,23 +1107,40 @@ def draw_ab(cv, t, alpha):
         d.text((x0 + 148, y + bh // 2 + 35), small, fill=(255, 255, 255, int(225 * alpha)), font=font(33, False), anchor="lm",
                stroke_width=3, stroke_fill=(10, 12, 18, int(180 * alpha)))
         y += bh + 20
-    # Final soru basligi: son replikteki soru cumlesi kartlarin hemen ustunde
+    # Final soru basligi: son replikteki soru cumlesi kartlarin hemen ustunde (temiz Turkce, emoji yok)
     try:
         _son_metin = ITEMS[-1].get("text", "") if ITEMS else ""
         _soru = ""
         if "?" in _son_metin:
             _once = _son_metin[:_son_metin.find("?")]
             _soru = ((_once[_once.rfind(". ") + 2:].strip() + "?") if ". " in _once else (_once.strip() + "?"))
+        # Emoji/ozel karakter temizligi: yalnizca Turkce harf, rakam, bosluk ve temel noktalama kalir
+        _soru = "".join(c for c in _soru if c.isalnum() or c in " .,'?!-")
+        _soru = " ".join(_soru.split()).strip()
         if _soru:
             _dq = ImageDraw.Draw(cv, "RGBA")
-            _qsz = 42
-            _qf = font(_qsz)
-            while _qsz > 26 and _dq.textlength(_soru, font=_qf) > 880:
-                _qsz -= 2
+            _qsz, _qlines, _qf = 40, [_soru], font(40)
+            while _qsz >= 30:
                 _qf = font(_qsz)
-            _qy = AB_Y0 - int(_qsz * 1.15) - 18
-            _dq.text((W // 2, _qy + _qsz // 2), _soru, fill=(255, 255, 255, int(255 * alpha)),
-                     font=_qf, anchor="mm", stroke_width=5, stroke_fill=(10, 12, 18, int(210 * alpha)))
+                _qlines, _cur = [], ""
+                for _wd in _soru.split():
+                    _trial = (_cur + " " + _wd).strip()
+                    if _dq.textlength(_trial, font=_qf) <= 880 or not _cur:
+                        _cur = _trial
+                    else:
+                        _qlines.append(_cur)
+                        _cur = _wd
+                if _cur:
+                    _qlines.append(_cur)
+                if len(_qlines) <= 2:
+                    break
+                _qsz -= 2
+            _qlh = int(_qsz * 1.22)
+            _qy0 = AB_Y0 - _qlh * len(_qlines) - 14
+            for _qi, _ql in enumerate(_qlines):
+                _dq.text((W // 2, _qy0 + _qlh // 2 + _qi * _qlh), _ql,
+                         fill=(255, 255, 255, int(255 * alpha)), font=_qf, anchor="mm",
+                         stroke_width=5, stroke_fill=(10, 12, 18, int(210 * alpha)))
     except Exception:
         pass
     cv.alpha_composite(layer, (0, AB_Y0))
