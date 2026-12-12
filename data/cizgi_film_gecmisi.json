@@ -1,12 +1,18 @@
 {
   "konular": [
-    "Renkli Balonlar ve Gokkuşagı Macerası"
+    "Renkli Balonlar ve Gokkuşagı Macerası",
+    "Sayilarla Orman Yuruyusu"
   ],
   "kayitlar": [
     {
       "konu": "Renkli Balonlar ve Gokkuşagı Macerası",
       "baslik": "Renkli Balonlar ve Gökkuşağı Macerası",
       "tarih": "2026-12-12T20:10:01"
+    },
+    {
+      "konu": "Sayilarla Orman Yuruyusu",
+      "baslik": "Sayilarla Orman Yuruyusu",
+      "tarih": "2026-12-12T20:58:03"
     }
   ],
   "kullanilan_muzik_url": [
@@ -18,6 +24,12 @@
       "lisans": "Public Domain (Internet Archive)",
       "kaynak_url": "https://archive.org/details/Resonant_Therapy-TCM_57",
       "tarih": "2026-12-12T20:10:01"
+    },
+    {
+      "baslik": "Yerel Neşeli Melodi (sentez)",
+      "lisans": "Yerel sentez - telif yok",
+      "kaynak_url": "",
+      "tarih": "2026-12-12T20:58:03"
     }
   ]
 }
