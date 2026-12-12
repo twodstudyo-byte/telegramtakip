@@ -25,8 +25,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EP = os.path.dirname(HERE)
 BG_DIR = os.path.join(EP, "assets", "bg")
 
-STYLE_TAGS = ("2D anime illustration style, cinematic lighting, rich digital art, "
-              "clean background space for character, no text, 9:16 vertical")
+STYLE_TAGS = ("consistent 2D graphic novel thriller illustration style, 2D anime illustration style, "
+              "cinematic lighting, rich digital art, clean background space for character, no text, 9:16 vertical")
 
 EPISODE_PROMPTS = {
     "bg1_room": ("Modern software developer room in Istanbul at 3 AM, rainy night: large window on the left "
@@ -103,47 +103,76 @@ def gen_gemini(key, prompt, model, aspect):
     raise RuntimeError("Gemini yanitinda gorsel yok: " + json.dumps(resp)[:300])
 
 
+def pollinations_keys():
+    """POLLINATIONS_API_KEY virgulle ayrilmis anahtar havuzu olabilir (sk1,sk2,sk3).
+
+    Tek anahtar tek elemanli liste olarak doner. Once ortam degiskeni (GitHub secret),
+    sonra yukari .env dosyasi aranir.
+    """
+    raw = (os.environ.get("POLLINATIONS_API_KEY") or "").strip()
+    if not raw:
+        d = HERE
+        for _ in range(6):
+            p = os.path.join(d, ".env")
+            if os.path.exists(p):
+                for line in open(p, encoding="utf-8"):
+                    if line.startswith("POLLINATIONS_API_KEY="):
+                        raw = line.strip().split("=", 1)[1].strip().strip('"').strip("'")
+                        break
+            if raw:
+                break
+            d = os.path.dirname(d)
+    return [k.strip().strip('"').strip("'") for k in (raw or "").split(",") if k.strip()]
+
+
 def pollinations_key():
-    d = HERE
-    for _ in range(6):
-        p = os.path.join(d, ".env")
-        if os.path.exists(p):
-            for line in open(p, encoding="utf-8"):
-                if line.startswith("POLLINATIONS_API_KEY="):
-                    return line.strip().split("=", 1)[1].strip()
-        d = os.path.dirname(d)
-    return None
+    """Havuzun ilk anahtari (geriye uyumluluk)."""
+    ks = pollinations_keys()
+    return ks[0] if ks else None
 
 
 def gen_pollinations(prompt, width=1080, height=1920, retries=3):
-    """Ana alan (pollinations.ai/{prompt}) artik 404 donuyor; gen.pollinations.ai
-    API anahtari istiyor. Anahtar varsa gen alani, yoksa istenen ana alan denenir."""
+    """Yalniz gen.pollinations.ai (anahtarli) kullanilir; anahtar havuzu sirayla denenir.
+
+    Ana alan (pollinations.ai/{prompt}) kaldirildi (404 donuyor); POLLINATIONS_API_KEY
+    yoksa olu alan 3 kez denenmez, fail-fast ile hemen hata firlatilir.
+    HTTP 401/402/429 alinan anahtar beklemeden havuzdaki sonraki anahtara devredilir;
+    tum anahtarlar tukenirse son hata firlatilir (generate() painterly yedege duser).
+    """
+    keys = pollinations_keys()
+    if not keys:
+        raise RuntimeError("POLLINATIONS_API_KEY yok; olu pollinations.ai alani fail-fast atlandi")
     enc = urllib.parse.quote(prompt, safe="")
-    pkey = pollinations_key()
-    if pkey:
-        url = f"https://gen.pollinations.ai/image/{enc}?width={width}&height={height}&model=flux"
-        hdrs = {"Authorization": f"Bearer {pkey}"}
-    else:
-        url = f"https://pollinations.ai/{enc}?width={width}&height={height}&model=flux&nologo=true"
-        hdrs = {}
+    url = f"https://gen.pollinations.ai/image/{enc}?width={width}&height={height}&model=flux"
     last = None
-    for attempt in range(1, retries + 1):
-        try:
-            req = urllib.request.Request(url, headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bolum1-studio/1.0",
-                "Accept": "image/*",
-                **hdrs,
-            })
-            with urllib.request.urlopen(req, timeout=300) as r:
-                data = r.read()
-            if len(data) < 8000 or data[:3] not in (b"\xff\xd8\xff", b"\x89PN", b"RIFF"):
-                raise RuntimeError(f"Gelen veri gorsel degil ({len(data)} B, {data[:40]!r})")
-            return data, "pollinations:flux"
-        except Exception as e:
-            last = e
-            print(f"  Pollinations deneme {attempt} basarisiz: {e}")
-            if attempt < retries:
-                time.sleep(8 * attempt)
+    for kidx, pkey in enumerate(keys):
+        hdrs = {"Authorization": f"Bearer {pkey}"}
+        for attempt in range(1, retries + 1):
+            try:
+                req = urllib.request.Request(url, headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bolum1-studio/1.0",
+                    "Accept": "image/*",
+                    **hdrs,
+                })
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    data = r.read()
+                if len(data) < 8000 or data[:3] not in (b"\xff\xd8\xff", b"\x89PN", b"RIFF"):
+                    raise RuntimeError(f"Gelen veri gorsel degil ({len(data)} B, {data[:40]!r})")
+                return data, "pollinations:flux"
+            except urllib.error.HTTPError as e:
+                last = e
+                if e.code in (401, 402, 429):
+                    print(f"  Pollinations anahtar#{kidx + 1}/{len(keys)} HTTP {e.code}; "
+                          "havuzdaki sonraki anahtara geciliyor (beklemeden)...")
+                    break
+                print(f"  Pollinations deneme {attempt} basarisiz: {e}")
+                if attempt < retries:
+                    time.sleep(8 * attempt)
+            except Exception as e:
+                last = e
+                print(f"  Pollinations deneme {attempt} basarisiz: {e}")
+                if attempt < retries:
+                    time.sleep(8 * attempt)
     raise last
 
 
@@ -153,8 +182,40 @@ def is_quota_error(e):
     return code in (402, 403, 429) or "quota" in msg or "limit: 0" in msg or "insufficient" in msg
 
 
+def _painterly_fallback(name, errors=None):
+    """Son cati: bg_painterly ile kodla cizilmis sahne uretir (sistem asla cokmez)."""
+    import io as _io
+    import bg_painterly as bgp
+    low = name.lower()
+    if "desk" in low:
+        bkey = "bg2_desk"
+    elif "window" in low:
+        bkey = "bg3_window"
+    elif "door" in low or "metro" in low:
+        bkey = "bg4_door"
+    else:
+        bkey = "bg1_room"
+    img = bgp.BUILDERS[bkey]()
+    buf = _io.BytesIO()
+    img.convert("RGB").save(buf, format="PNG")
+    out = save_bytes(buf.getvalue(), name)
+    print(f"{name}: YEDEK bg_painterly:{bkey} -> {out} (AI hatalari: {errors})")
+    return out
+
+
+_LAST_POLL_TS = None
+
+
 def generate(name, prompt, provider="auto", model="gemini-3-pro-image", aspect="9:16"):
+    """Gemini -> Pollinations (anahtarli gen alani) -> bg_painterly yedegi.
+
+    Hicbir AI hatasi generate()'i dusurmez: istisnalar loglanir ve zincir
+    temiz bicimde painterly kodla cizilmis sahneyle sonuclanir.
+    Sahne uretimleri arasinda hiz limitine takilmamak icin en az 2,5 sn birakilir.
+    """
+    global _LAST_POLL_TS
     prompt = with_tags(prompt)
+    errors = []
     if provider in ("auto", "gemini"):
         key = find_key()
         if key:
@@ -163,18 +224,35 @@ def generate(name, prompt, provider="auto", model="gemini-3-pro-image", aspect="
                 print(name, "OK", src)
                 return save_bytes(data, name)
             except Exception as e:
-                if provider == "gemini":
-                    raise
-                print(f"{name}: Gemini basarisiz ({e}); Pollinations yedege dusuluyor...")
-                if not is_quota_error(e):
-                    print(f"{name}: (kota disi hata olsa da yedek deneniyor)")
+                errors.append(f"Gemini({model}): {type(e).__name__}: {e}")
+                print(f"{name}: Gemini basarisiz ({e}); sonraki yedege geciliyor...")
+                if is_quota_error(e):
+                    print(f"{name}: (gorsel kotasi dolu/limit 0; pollinations deneniyor)")
         elif provider == "gemini":
-            raise RuntimeError("GEMINI_API_KEY yok")
+            errors.append("Gemini: GEMINI_API_KEY yok")
+            print(f"{name}: GEMINI_API_KEY yok; sonraki yedege geciliyor...")
         else:
             print(f"{name}: GEMINI_API_KEY yok, dogrudan Pollinations")
-    data, src = gen_pollinations(prompt)
-    print(name, "OK", src)
-    return save_bytes(data, name)
+    if provider in ("auto", "pollinations"):
+        if not pollinations_keys():
+            errors.append("Pollinations: POLLINATIONS_API_KEY yok (fail-fast, olu ana alan denenmedi)")
+            print(f"{name}: POLLINATIONS_API_KEY yok; olu pollinations.ai alani denenmeden painterly yedege dusuluyor...")
+        else:
+            try:
+                _simdi = time.time()
+                if _LAST_POLL_TS is not None and _simdi - _LAST_POLL_TS < 2.5:
+                    _bekle = 2.5 - (_simdi - _LAST_POLL_TS)
+                    print(f"{name}: hiz siniri araligi icin {_bekle:.1f} sn bekleniyor...")
+                    time.sleep(_bekle)
+                _LAST_POLL_TS = time.time()
+                data, src = gen_pollinations(prompt)
+                print(name, "OK", src)
+                return save_bytes(data, name)
+            except Exception as e:
+                errors.append(f"Pollinations: {type(e).__name__}: {e}")
+                print(f"{name}: Pollinations basarisiz ({e}); painterly yedege dusuluyor...")
+    print(f"{name}: tum AI yedekleri dus tu; bg_painterly cizimine dusuluyor...")
+    return _painterly_fallback(name, errors)
 
 
 def main():
