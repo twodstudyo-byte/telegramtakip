@@ -236,7 +236,8 @@ def llm_masal(konu, karakterler, env):
         "(her biri 8 satır, nakarat tekrarlı). Eğitici (renkler/sayılar/dostluk), neşeli, "
         "karanlık/korkutucu hiçbir öge yok. Bölüm başlıkları konuya özel MASALSI başlıklar olsun "
         "('Gökkuşağı Köprüsü', 'Yıldızların Şarkısı' gibi); belgesel şablon başlıkları "
-        "('Uzmanlar Ne Diyor?', 'Perde Arkası', 'Kanıtlar', 'Hayatımızı Nasıl Etkileyecek?') KESİNLİKLE "
+        "('Uzmanlar Ne Diyor?', 'Perde Arkası', 'Kanıtlar', 'Hayatımızı Nasıl Etkileyecek?', "
+        "'Bilinmeyene Açılan Kapı', 'Sır') KESİNLİKLE "
         "kullanma. Aynı paragrafı/cümleyi farklı bölümlerde tekrarlama.")
     def _parse(t):
         s, e = str(t).find("{"), str(t).rfind("}")
@@ -294,15 +295,17 @@ def masal_uret(konu, karakterler, env=None, llm_fn=None):
         print("Masal: LLM yetersiz, deterministik yedekteyiz.", flush=True)
         s = masal_yedek(konu, karakterler)
     # Masalsi baslik + tekrar korumasi: belgesel sablonlari ve yinelenen paragraflar yedekle degisir.
-    _belgesel_ifadeleri = ("uzmanlar ne diyor", "perde arkası", "kanıtlar", "kanitlar",
-                           "hayatımızı nasıl etkileyecek", "hayatimizi nasil etkileyecek")
+    _belgesel_ifadeleri = ("uzmanlar ne diyor", "uzmanlar", "perde arkası", "perde arkasi", "kanıtlar", "kanitlar",
+                           "kanıt", "kanit", "hayatımızı nasıl etkileyecek", "hayatimizi nasil etkileyecek",
+                           "bilinmeyene açılan kapı", "bilinmeyene acilan kapi")
     _masalsi = _masalsi_basliklar(konu, karakterler)
     _gorulen_paragraf = set()
     _yedek_bolumler = masal_yedek(konu, karakterler).get("bolumler") or []
     for _i, _b in enumerate(s.get("bolumler") or []):
         _bt = str(_b.get("baslik") or "")
         _btn = _bt.replace("İ", "i").replace("I", "ı").lower()
-        if any(x in _btn for x in _belgesel_ifadeleri) and _i < len(_masalsi):
+        if (any(x in _btn for x in _belgesel_ifadeleri)
+                or re.search(r"\b(sır|sir)\b", _btn)) and _i < len(_masalsi):
             _b["baslik"] = _masalsi[_i]
         _metin_norm = _norm(_b.get("metin") or "")
         if _metin_norm and _metin_norm in _gorulen_paragraf and _i < len(_yedek_bolumler):
@@ -530,6 +533,20 @@ def video_renderle_cizgi(sahneeler, segment_baslangiclar, segmentler, mix_wav, c
     return cikti_mp4
 
 
+_YASAK_KAPAK_KELIMELERI = {"bilinmeyene", "açılan", "acilan", "kapı", "kapi", "uzmanlar", "perde",
+                           "arkası", "arkasi", "kanıtlar", "kanitlar", "kanıt", "kanit", "sır", "sir"}
+
+
+def _kapak_yazisi(baslik):
+    """Kapak basligi: gerilim/belgesel yasak kelimeleri elenir, max 6 kelime."""
+    kelimeler = []
+    for w in str(baslik or "").split():
+        wn = w.strip(" :!-").replace("İ", "i").replace("I", "ı").lower()
+        if wn not in _YASAK_KAPAK_KELIMELERI:
+            kelimeler.append(w.strip(" :!-"))
+    return " ".join(kelimeler[:6]).upper() or bu._temiz_baslik(baslik).upper()
+
+
 def kapak_cizgi_uret(baslik, kart, cikti, env=None):
     """Native vektorel 1920x1080 kapak: karakterler + gokkusagi + kalin golgeli baslik."""
     from PIL import Image, ImageDraw
@@ -543,7 +560,7 @@ def kapak_cizgi_uret(baslik, kart, cikti, env=None):
     d = ImageDraw.Draw(img, "RGBA")
     d.rounded_rectangle([60, 48, 1860, 210], radius=36, fill=(255, 248, 220, 225),
                         outline=(255, 140, 66, 255), width=7)
-    d.text((960, 128), " ".join(str(baslik or "").split()[:6]).upper(),
+    d.text((960, 128), _kapak_yazisi(baslik),
            fill=(38, 70, 83, 255), font=bu._font(72), anchor="mm",
            stroke_width=3, stroke_fill=(255, 248, 220, 255))
     os.makedirs(os.path.dirname(cikti), exist_ok=True)
@@ -886,7 +903,10 @@ def _egitici_kart_ciz(drw, metin, S=1):
             break
     if sayi is None and renk_adi is None:
         return False
-    x0, y0 = int(56 * S), int(150 * S)
+    # Tam ust-orta bos alan (karakterlerin uzerine binmez)
+    _toplam_w = int(((156 + 26) if sayi is not None else 0) * S) + (int(330 * S) if renk_adi is not None else 0)
+    x0 = int((1920 * S - _toplam_w) / 2)
+    y0 = int(36 * S)
     if sayi is not None:
         r = int(78 * S)
         drw.ellipse([x0, y0, x0 + 2 * r, y0 + 2 * r], fill=(255, 248, 220), outline=(255, 140, 66), width=max(3, int(7 * S)))
@@ -940,13 +960,13 @@ def _sahne_karesi_ciz(sahne_idx, segment, t_rel, dur, t_global, agiz_amp, kart, 
     if sarki_satiri:
         dd = ImageDraw.Draw(img, "RGBA")
         satirlar = sarki_satiri if isinstance(sarki_satiri, list) else [sarki_satiri]
-        y0 = int(640 * SS)
+        y0 = int(600 * SS)  # alt-orta karaoke paneli (karakterlerin altinda, buyuk puntolu)
         dd.rounded_rectangle([int(200 * SS), y0, int(1720 * SS), y0 + int((70 + 92 * len(satirlar[:2])) * SS)],
                              radius=int(28 * SS), fill=(38, 70, 83, 195), outline=(255, 213, 79, 255), width=max(3, int(5 * SS)))
         for j, s in enumerate(satirlar[:2]):
             dd.text((960 * SS, y0 + int((58 + j * 92) * SS)), str(s)[:60],
                     fill=(255, 235, 150) if j == 0 else (220, 230, 240),
-                    font=bu._font(int(62 * SS)), anchor="mm",
+                    font=bu._font(int(68 * SS)), anchor="mm",
                     stroke_width=max(3, int(6 * SS)), stroke_fill=(20, 40, 60, 255))
     # Egitsel kart (sayi/renk) o anki cumle/satirdan
     _em = egitim_metin
@@ -999,7 +1019,7 @@ def _telegram_kota_bildir(env, kapak, baslik, yayin_sonucu):
     if not token or not chat:
         return False
     hata = (yayin_sonucu or {}).get("neden") or (yayin_sonucu or {}).get("hata") or ""
-    metin = (f"Çizgi film üretildi ancak YouTube günlük yükleme sınırı dolduğu için yüklenemedi; "
+    metin = (f"Çizgi film üretildi ancak YouTube günlük yükleme kotası dolduğu için yüklenemedi; "
              f"GitHub Artifacts'tan indirebilirsiniz.\nBaşlık: {baslik}\nHata: {str(hata)[:200]}")
     try:
         import requests as _rq
