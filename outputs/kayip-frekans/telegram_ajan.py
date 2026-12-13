@@ -140,6 +140,8 @@ def env_cfg():
         "groq_model": "llama-3.3-70b-versatile",
         "gemini": env.get("GEMINI_API_KEY", "").strip(),
         "gemini_model": "gemini-2.5-flash",
+        "mistral": env.get("MISTRAL_API_KEY", "").strip(),
+        "mistral_model": "mistral-large-latest",
         "openrouter": env.get("OPENROUTER_API_KEY", "").strip(),
     }
 
@@ -1167,7 +1169,7 @@ def _openai_compat_turn(cfg, user_text, key, primary, candidates, url, label):
                         "tool_choice": "auto", "temperature": 0.4, "max_tokens": 4096}
                 r = requests.post(url, data=json.dumps(body).encode("utf-8"),
                                   headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                           "User-Agent": UA}, timeout=180)
+                                           "User-Agent": UA}, timeout=60)
                 r.raise_for_status()
                 data = r.json()
                 msg = data["choices"][0]["message"]
@@ -1207,6 +1209,56 @@ def llm_turn_cerebras(cfg, user_text):
 
 
 
+_MISTRAL_CACHE = {}
+MISTRAL_URL = "https://api.mistral.ai/v1/chat/completions"
+
+
+def _mistral_models(key):
+    """Mistral /v1/models listesinden aktif chat modellerini kesfeder."""
+    if key in _MISTRAL_CACHE:
+        return _MISTRAL_CACHE[key]
+    out = []
+    try:
+        r = requests.get("https://api.mistral.ai/v1/models",
+                         headers={"Authorization": f"Bearer {key}", "User-Agent": UA}, timeout=30)
+        r.raise_for_status()
+        for m in r.json().get("data", []):
+            mid = str(m.get("id") or "")
+            low = mid.lower()
+            if mid and any(low.startswith(p) for p in ("mistral-", "ministral-", "codestral", "magistral", "devstral")):
+                out.append(mid)
+    except Exception as e:
+        print("Mistral model kesfi basarisiz:", e, flush=True)
+
+    def _rank(nm):
+        low = nm.lower()
+        if low == "mistral-large-latest":
+            return (0, low)
+        if "mistral-large" in low:
+            return (1, low)
+        if "mistral-medium" in low:
+            return (2, low)
+        if "mistral-small" in low:
+            return (3, low)
+        if "codestral" in low:
+            return (4, low)
+        if "ministral" in low:
+            return (5, low)
+        return (6, low)
+
+    out.sort(key=_rank)
+    _MISTRAL_CACHE[key] = out
+    return out
+
+
+def llm_turn_mistral(cfg, user_text):
+    """Mistral (OpenAI uyumlu) function calling; zincirde Gemini sonrasi yedek."""
+    key = (cfg.get("mistral") or "").strip()
+    primary = cfg.get("mistral_model") or "mistral-large-latest"
+    candidates = list(dict.fromkeys([primary] + _mistral_models(key)))[:4] if key else [primary]
+    return _openai_compat_turn(cfg, user_text, key, primary, candidates, MISTRAL_URL, "Mistral")
+
+
 def llm_turn_groq(cfg, user_text):
     key = (cfg.get("groq") or "").strip()
     # Belirtilen Groq zinciri ilk sirada; katalogda yoksa kesfedilen aktif modeller arkaya eklenir.
@@ -1231,7 +1283,7 @@ def llm_turn_groq(cfg, user_text):
                         r = requests.post(_url,
                                           data=json.dumps(body).encode("utf-8"),
                                           headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                                   "User-Agent": UA}, timeout=180)
+                                                   "User-Agent": UA}, timeout=60)
                         r.raise_for_status()
                         break
                     except Exception as _he:
@@ -1284,7 +1336,7 @@ def llm_turn_openrouter(cfg, user_text):
                     r = requests.post("https://openrouter.ai/api/v1/chat/completions",
                                       data=json.dumps(body).encode("utf-8"),
                                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                               "User-Agent": UA}, timeout=180)
+                                               "User-Agent": UA}, timeout=60)
                     r.raise_for_status()
                 except requests.HTTPError as he:
                     if he.response is not None and he.response.status_code == 400:
@@ -1294,7 +1346,7 @@ def llm_turn_openrouter(cfg, user_text):
                         r = requests.post("https://openrouter.ai/api/v1/chat/completions",
                                           data=json.dumps(body).encode("utf-8"),
                                           headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                                   "User-Agent": UA}, timeout=180)
+                                                   "User-Agent": UA}, timeout=60)
                         r.raise_for_status()
                         return r.json()["choices"][0]["message"].get("content") or "Tamam."
                     raise
@@ -1327,7 +1379,10 @@ def llm_turn_gemini(cfg, user_text):
     from google.genai import types
 
     key = os.getenv("GEMINI_API_KEY", "").strip() or (cfg.get("gemini") or "").strip()
-    client = genai.Client(api_key=key)
+    try:
+        client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60_000))
+    except Exception:
+        client = genai.Client(api_key=key)
     # Belirtilen zincir ilk sirada; 2.x modelleri bazi anahtarlarda emekliye ayrildigi icin
     # Google'in onerdigi guncel modeller arkaya eklenir (canli dogrulandi: 3.5-flash-lite).
     _models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite",
@@ -1424,29 +1479,45 @@ def _provider_call(name, fn, cfg, user_text, errs):
 
 
 def llm_turn(cfg, user_text):
-    """Sessiz coklu-model zinciri: Gemini -> Cerebras -> Groq -> OpenRouter (free).
+    """Sessiz coklu-model zinciri: Cerebras -> Groq -> Gemini -> Mistral -> OpenRouter (free).
 
     Her saglayici 429/500/502/503'te 1,5 sn bekleyip 1 kez tekrar denenir; yine duserse
-    sonraki saglayiciya gecilir. Hepsi duserse admin'e hata ozeti uyarisi gonderilir.
+    sonraki saglayiciya gecilir. Bos yanit asla kabul edilmez; hepsi duserse (veya
+    beklenmedik hata olursa) oto_onarim bildirimi tetiklenir ve kullaniciya bilgi
+    mesaji donusu HER ZAMAN garantidir (sessizlik yok).
     """
     errs = []
-    _order = [("Gemini", cfg.get("gemini"), llm_turn_gemini),
-              ("Cerebras", cfg.get("cerebras"), llm_turn_cerebras),
+    _order = [("Cerebras", cfg.get("cerebras"), llm_turn_cerebras),
               ("Groq", cfg.get("groq"), llm_turn_groq),
+              ("Gemini", cfg.get("gemini"), llm_turn_gemini),
+              ("Mistral", cfg.get("mistral"), llm_turn_mistral),
               ("OpenRouter", cfg.get("openrouter"), llm_turn_openrouter)]
-    for _name, _key, _fn in _order:
-        if not _key:
-            continue
-        out = _provider_call(_name, _fn, cfg, user_text, errs)
-        if out is not None:
-            return out
+    try:
+        for _name, _key, _fn in _order:
+            if not _key:
+                continue
+            out = _provider_call(_name, _fn, cfg, user_text, errs)
+            if out is not None and str(out).strip():
+                return out
+            if out is not None:
+                errs.append(f"{_name}: bos yanit")
+    except Exception as e:
+        errs.append(f"llm_turn beklenmedik: {type(e).__name__}: {str(e)[:200]}")
+        try:
+            _oto_hata("llm_turn", e)
+        except Exception:
+            pass
     _detay = " | ".join(e[:220] for e in errs) if errs else "hicbir saglayici anahtari tanimli degil"
     print(f"Tum saglayicilar basarisiz: {_detay}", flush=True)
     try:
+        _oto_hata("llm_turn_tum_saglayicilar", _detay)
+    except Exception:
+        pass
+    try:
         if cfg.get("token") and cfg.get("admin"):
-            send_message(cfg, cfg["admin"],
-                         "[AI UYARI] Tum AI saglayicilari basarisiz oldu:\n"
-                         + "\n".join(f"- {e}" for e in errs))
+            _oto_bildir(cfg, cfg["admin"],
+                        "[AI UYARI] Tum AI saglayicilari basarisiz oldu:\n"
+                        + "\n".join(f"- {e}" for e in errs))
     except Exception:
         pass
     return ("Tum saglayicilar hata verdi:\n" + _detay +
@@ -1758,7 +1829,11 @@ def main():
         offset = 0
     while True:
         try:
-            check_pending_expiry(cfg)
+            try:
+                check_pending_expiry(cfg)
+            except Exception as e:
+                print(f"UYARI: pending expiry kontrolu atlandi (mesajlar bekletiliyor): {e}", flush=True)
+                _oto_hata("check_pending_expiry", e)
             updates = get_updates(cfg, offset, timeout=25)
         except Exception as e:
             if "409" in str(e) or "Conflict" in str(e):
@@ -1776,8 +1851,14 @@ def main():
                 continue  # sadece admin; digerleri yoksayilir
             chat_id = str(msg.get("chat", {}).get("id") or sender)
             low = text.lower()
-            pend = load_pending().get("pending")
+            pend = None
             try:
+                try:
+                    pend = load_pending().get("pending")
+                except Exception as e:
+                    print(f"UYARI: pending yuklenemedi (mesaj islenmeye devam ediliyor): {e}", flush=True)
+                    _oto_hata("load_pending", e)
+                    pend = None
                 # LLM'siz hizli komutlar: /durum ve /kota dogrudan Python'dan yanitlanir.
                 _slash = _slash_komut(text)
                 if _slash == "/durum":
@@ -1864,6 +1945,8 @@ def main():
                                      daemon=True, name="bolum-tetik").start()
                     continue
                 answer = llm_turn(cfg, text)
+                if not answer or not str(answer).strip():
+                    answer = "Şu an yanıt üretemedim; bir dakika sonra tekrar yazar mısın?"
                 send_message(cfg, chat_id, answer)
                 if pend:  # duzeltme sonrasi guncel videoyu tekrar gonder
                     st = load_pending()

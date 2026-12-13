@@ -56,6 +56,10 @@ def _anahtar(kaynak, ozet, dosya):
     return hashlib.sha256(" ".join(ham.split()).lower().encode("utf-8")).hexdigest()[:20]
 
 
+import threading as _threading_oto
+_ANALIZ_DURUMU = _threading_oto.local()
+
+
 def _llm_analiz(kaynak, hata_metni, llm_fn=None):
     """Hata metnini LLM zinciriyle analiz eder; donus dict veya None."""
     prompt = (
@@ -66,6 +70,9 @@ def _llm_analiz(kaynak, hata_metni, llm_fn=None):
         "Eski/yeni metinleri dosya iceriginden birebir kopyalanabilir sekilde ver; "
         "egim/legal tradeoffs yok, kesin minimal yama oner.\n"
         f"KAYNAK: {kaynak}\nHATA:\n{str(hata_metni)[:4000]}")
+    # Sonsuz dongu korumasi: llm_turn icinden tetiklenen analizde tekrar llm_turn cagrilmaz.
+    if getattr(_ANALIZ_DURUMU, "aktif", False):
+        return {}
     if llm_fn is not None:
         try:
             cikti = llm_fn(prompt)
@@ -75,6 +82,7 @@ def _llm_analiz(kaynak, hata_metni, llm_fn=None):
             return json.loads(str(cikti)[s:e + 1]) if s >= 0 and e > s else {}
         except Exception:
             return {}
+    _ANALIZ_DURUMU.aktif = True
     try:
         import telegram_ajan as _tg
         cfg = _tg.env_cfg()
@@ -84,6 +92,8 @@ def _llm_analiz(kaynak, hata_metni, llm_fn=None):
     except Exception as e:
         print(f"UYARI: oto_onarim LLM analizi basarisiz: {e}", flush=True)
         return {}
+    finally:
+        _ANALIZ_DURUMU.aktif = False
 
 
 def _telegram_bildir(metin, bildir_fn=None):
