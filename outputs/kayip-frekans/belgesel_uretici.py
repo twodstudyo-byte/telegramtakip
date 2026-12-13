@@ -606,10 +606,11 @@ def _parlaklik_kontrol(data, esik=20.0):
     return deger
 
 
-def _gemini_gorsel_uret(prompt, env, seed=None):
+def _gemini_gorsel_uret(prompt, env, seed=None, tercih_model=None):
     """Google AI Studio: aktif gorsel modellerini kesfedip sirayla dener.
 
-    Sira: client.models.list() icindeki imagen / gemini-*-image modelleri,
+    Sira: once tercih_model (orn. imagen-4.0-generate-001), sonra
+    client.models.list() icindeki imagen / gemini-*-image modelleri,
     ardindan sabit yedekler (imagen-3.0-generate-002, gemini-2.5-flash-image,
     gemini-2.0-flash-exp-image-generation).
     """
@@ -649,6 +650,8 @@ def _gemini_gorsel_uret(prompt, env, seed=None):
                   "gemini-2.0-flash-exp-image-generation"):
         if sabit not in adaylar:
             adaylar.append(sabit)
+    if tercih_model:
+        adaylar = [tercih_model] + [a for a in adaylar if a != tercih_model]
     son_hata = None
     for model in adaylar[:5]:
         try:
@@ -686,23 +689,39 @@ def _gemini_gorsel_uret(prompt, env, seed=None):
 
 
 def _pollinations_flux(prompt, seed=None, env=None):
-    """Pollinations flux ucu: https://pollinations.ai/<prompt>?model=flux (1280x720+)."""
+    """Pollinations flux ucu: https://gen.pollinations.ai/image/<prompt>?model=flux.
+
+    Ana alan pollinations.ai/{prompt} 404 donuyor; yalnizca gen.pollinations.ai
+    (anahtarli) kullanilir. POLLINATIONS_API_KEY havuzu (virgulle ayrili) sirayla
+    denenir; 401/402/429 alinan anahtar sonraki anahtara devredilir.
+    """
     import urllib.parse as _up
     import requests as _rq
+    _anahtarlar = [a.strip() for a in str((env or {}).get("POLLINATIONS_API_KEY")
+                                         or os.environ.get("POLLINATIONS_API_KEY") or "").split(",") if a.strip()]
+    if not _anahtarlar:
+        raise RuntimeError("POLLINATIONS_API_KEY yok; gen.pollinations.ai anahtarsiz kullanilamaz")
     enc = _up.quote(str(prompt), safe="")
-    url = f"https://pollinations.ai/{enc}?model=flux&width=1920&height=1080&nologo=true"
+    url = f"https://gen.pollinations.ai/image/{enc}?width=1920&height=1080&model=flux"
     if seed is not None:
         url += f"&seed={int(seed)}"
-    hdrs = {"User-Agent": "Mozilla/5.0 bolum1-studio/1.0"}
-    _anahtarlar = str((env or {}).get("POLLINATIONS_API_KEY") or "").split(",")
-    _anahtar = _anahtarlar[0].strip() if _anahtarlar else ""
-    if _anahtar:
-        hdrs["Authorization"] = f"Bearer {_anahtar}"
-    r = _rq.get(url, headers=hdrs, timeout=300)
-    r.raise_for_status()
-    if len(r.content) < 8000:
-        raise RuntimeError(f"Pollinations flux cok kucuk yanit ({len(r.content)} bayt)")
-    return r.content
+    son_hata = None
+    for _anahtar in _anahtarlar:
+        try:
+            r = _rq.get(url, headers={"User-Agent": "Mozilla/5.0 bolum1-studio/1.0",
+                                      "Accept": "image/*",
+                                      "Authorization": f"Bearer {_anahtar}"}, timeout=300)
+            r.raise_for_status()
+            if len(r.content) < 8000 or r.content[:3] not in (b"\xff\xd8\xff", b"\x89PN", b"RIFF"):
+                raise RuntimeError(f"Pollinations flux gecersiz yanit ({len(r.content)} bayt)")
+            return r.content
+        except Exception as e:
+            son_hata = e
+            if getattr(getattr(e, "response", None), "status_code", None) in (401, 402, 429):
+                print("  [gorsel] Pollinations anahtari tukendi (401/402/429); sonraki anahtar deneniyor.", flush=True)
+                continue
+            raise
+    raise son_hata or RuntimeError("Pollinations flux basarisiz")
 
 
 def _videodan_kapak_karesi(video_yolu, cikti):
@@ -792,7 +811,7 @@ def _zengin_gradyan_fallback(prompt, cikti, seed=None):
     return cikti
 
 
-def gorsel_uret(prompt, cikti, env, seed=None, force=False):
+def gorsel_uret(prompt, cikti, env, seed=None, force=False, model=None):
     """Google AI Studio (Imagen/Gemini image) -> Pollinations -> zengin gradyan fallback.
 
     Her uretilen gorsel ortalama parlaklik >= 20 kontrolunden gecer; siyah/karanlik
@@ -805,7 +824,7 @@ def gorsel_uret(prompt, cikti, env, seed=None, force=False):
     key = (env.get("GEMINI_API_KEY") or "").strip() if isinstance(env, dict) else ""
     if key and not _GEMINI_429["var"]:
         try:
-            data = _gemini_gorsel_uret(prompt, env, seed=seed)
+            data = _gemini_gorsel_uret(prompt, env, seed=seed, tercih_model=model)
             _parlaklik_kontrol(data)
             return _gorseli_kaydet(data, cikti)
         except Exception as e:
@@ -896,7 +915,7 @@ def _kapak_satirlari(baslik, max_genislik=1024):
     return satirlar[:4], 36, int(genislik)
 
 
-def kapak_uret(baslik, prompt, cikti, env, video_yolu=None):
+def kapak_uret(baslik, prompt, cikti, env, video_yolu=None, model=None):
     """Saf gorsel odakli kapak: baslik YAZISI YOK; EN FAZLA sag-altta kucuk "2D STUDYO" rozeti.
 
     Zincir: Google AI Studio (kesif) -> Pollinations flux -> videodan en parlak kare
@@ -910,7 +929,7 @@ def kapak_uret(baslik, prompt, cikti, env, video_yolu=None):
         "wide 16:9 full-bleed composition, no text, no letters, no typography")
     _ham_ok = False
     try:
-        gorsel_uret(metafor_prompt, ham, env, seed=777, force=True)
+        gorsel_uret(metafor_prompt, ham, env, seed=777, force=True, model=model)
         _ham_ok = _parlaklik_olce(open(ham, "rb").read()) >= 25.0
     except Exception as e:
         print(f"  [kapak] AI/Pollinations basarisiz ({e}); video karesi deneniyor.", flush=True)

@@ -53,15 +53,37 @@ def _kesin_onay(metin):
     return str(metin or "").strip().lower() in KESIN_ONAY_KELIMELERI
 
 
+GOZETMEN_ILK_BEKLEME_SN = 10   # acilista ilk tarama en gec 10 sn icinde
+GOZETMEN_ARALIK_SN = 180       # sonraki taramalar 3 dakikada bir
+
+
+def _kapak_yenile_komutu(metin):
+    """'/kapak_yenile' kesin komutu mu? (tek token; @botname eki dusurulur).
+
+    telegram_ajan.py ile birebir ayni kural: cumle icinde gecen kelimeler
+    veya slashsiz metin komut sayilmaz.
+    """
+    t = str(metin or "").replace("İ", "i").lower().strip()
+    if not t.startswith("/"):
+        return False
+    parcalar = t.split()
+    return len(parcalar) == 1 and parcalar[0].split("@")[0] == "/kapak_yenile"
+
+
 def _oto_dongu():
-    """5 dakikada bir sessiz oto-onarim taramasi (Render arka plan gozetmeni)."""
+    """Render arka plan gozetmeni: ilk tarama 10 sn icinde, sonra 3 dakikada bir.
+
+    Sifir-kacak tam otonom zamanlayici: servis acildigi gibi ilk sessiz tarama
+    (cron sigortasi dahil) calisir; ardindan her 180 saniyede bir tekrarlanir.
+    """
+    time.sleep(GOZETMEN_ILK_BEKLEME_SN)
     while True:
-        time.sleep(300)
         try:
             import oto_onarim as _oto
             _oto.sessiz_tarama_yap(manuel=False)
         except Exception as e:
             print("oto_onarim gozetmen hatasi:", e, flush=True)
+        time.sleep(GOZETMEN_ARALIK_SN)
 
 
 _OTO_BASLADI = {"v": False}

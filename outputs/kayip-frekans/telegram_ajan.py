@@ -1698,7 +1698,20 @@ def _slash_komut(text):
     if not t:
         return None
     ilk = t.split()[0].split("@")[0]
-    return ilk if ilk in ("/durum", "/kota") else None
+    return ilk if ilk in ("/durum", "/kota", "/kapak_yenile") else None
+
+
+def _kapak_yenile_komutu(text):
+    """'/kapak_yenile' kesin komutu mu? (tek token; @botname eki dusurulur).
+
+    render_web.py _kapak_yenile_komutu ile birebir ayni kural; cumle icinde
+    gecen kelimeler veya slashsiz metin komut sayilmaz.
+    """
+    t = str(text or "").replace("İ", "i").lower().strip()
+    if not t.startswith("/"):
+        return False
+    parcalar = t.split()
+    return len(parcalar) == 1 and parcalar[0].split("@")[0] == "/kapak_yenile"
 
 
 def _durum_ozeti():
@@ -1853,14 +1866,15 @@ def _oto_hata(kaynak, hata):
 
 
 def _oto_dongu():
-    """5 dakikada bir sessiz tarama dongusu (daemon thread)."""
+    """Sessiz tarama dongusu (daemon thread): ilk tarama 10 sn icinde, sonra 3 dakikada bir."""
+    time.sleep(10)
     while True:
-        time.sleep(300)
         try:
             if _oto is not None:
                 _oto.sessiz_tarama_yap(manuel=False)
         except Exception as e:
             print(f"UYARI: oto_onarim sessiz tarama hatasi: {e}", flush=True)
+        time.sleep(180)
 
 
 def _belgesel_tetikle(cfg, chat_id):
@@ -1888,6 +1902,33 @@ def _belgesel_tetikle(cfg, chat_id):
         _oto_hata("belgesel_uretimi", e)
         try:
             send_message(cfg, chat_id, f"Belgesel üretilemedi: {e}")
+        except Exception:
+            pass
+
+
+def _kapak_yenile_tetikle(cfg, chat_id):
+    """YouTube kanalindaki tum videolarin kapagini saf gorsel olarak yeniler.
+
+    /kapak_yenile komutunun calisma govdesi; hata olan videoda digerlerine
+    gecilir ve sonunda toplu ozet Telegram'a gonderilir.
+    """
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(BASE, "youtube_yukleyici.py")
+        _spec = _ilu.spec_from_file_location("yt_kapak_yenile", _p)
+        _yt = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_yt)
+        ozet = _yt.tum_kapaklari_yenile()
+        satirlar = [f"Kapak yenileme tamamlandi: {ozet.get('guncellendi')}/{ozet.get('toplam')} video guncellendi."]
+        for _h in (ozet.get("hatalar") or [])[:10]:
+            satirlar.append(f"HATA {_h.get('video_id')}: {_h.get('hata')}")
+        send_message(cfg, chat_id, "\n".join(satirlar)[:3500])
+        print("Toplu kapak yenileme bitti:", ozet.get("guncellendi"), "/", ozet.get("toplam"), flush=True)
+    except Exception as e:
+        print(f"Kapak yenileme hatasi: {e}", flush=True)
+        _oto_hata("kapak_yenileme", e)
+        try:
+            send_message(cfg, chat_id, f"Kapak yenileme basarisiz: {str(e)[:800]}")
         except Exception:
             pass
 
@@ -1942,7 +1983,7 @@ def main():
     threading.Thread(target=comment_loop, daemon=True, name="comment-loop").start()
     if _oto is not None and not os.environ.get("_OTO_DONGU_RENDER"):
         threading.Thread(target=_oto_dongu, daemon=True, name="oto-onarim").start()
-        print("Oto-onarim 5 dakikalik gozetmen dongusu baslatildi.", flush=True)
+        print("Oto-onarim gozetmen dongusu baslatildi (ilk tarama 10 sn, sonra 3 dk).", flush=True)
     # Ilk acilista eski bekleyen update'leri islemeden temizle (offset=-1: son update'i al ve isaretle)
     try:
         _eski = get_updates(cfg, -1, timeout=0)
@@ -2003,6 +2044,13 @@ def main():
                     if _oto:
                         _oto.bekleyen_duzeltmeyi_iptal_et()
                     send_message(cfg, chat_id, "Bekleyen güncelleme iptal edildi")
+                    continue
+                if _kapak_yenile_komutu(text):
+                    send_message(cfg, chat_id,
+                                 "Toplu kapak yenileme baslatildi; kanaldaki tum videolarin kapaklari "
+                                 "saf gorsel olarak yenilenecek. Bitince ozeti buraya gonderecegim.")
+                    threading.Thread(target=_kapak_yenile_tetikle, args=(cfg, chat_id),
+                                     daemon=True, name="kapak-yenile").start()
                     continue
                 # Kesin komut yonlendirmesi: yalnizca /komutlar veya tek kelimelik kesin onay;
                 # gerisi (kelime gecen tum cumleler dahil) dogrudan llm_turn'a gider.

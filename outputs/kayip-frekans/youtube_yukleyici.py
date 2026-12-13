@@ -124,10 +124,142 @@ def _env_oku():
                     env[k.strip()] = v.strip().strip('"').strip("'")
             break
         d = os.path.dirname(d)
-    for k in ("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"):
+    for k in ("YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN",
+              "GEMINI_API_KEY", "POLLINATIONS_API_KEY"):
         if os.environ.get(k):
             env[k] = os.environ[k]
     return env
+
+
+KAPAK_MODEL_VARSAYILAN = "imagen-4.0-generate-001"
+
+
+def _youtube_servis(env=None):
+    """Mevcut YouTube kimlik bilgileriyle Data API v3 servisi kurar (eksikse exception)."""
+    env = env or _env_oku()
+    cid = (env.get("YOUTUBE_CLIENT_ID") or "").strip()
+    csec = (env.get("YOUTUBE_CLIENT_SECRET") or "").strip()
+    rtok = (env.get("YOUTUBE_REFRESH_TOKEN") or "").strip()
+    if not (cid and csec and rtok):
+        raise RuntimeError("YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN eksik")
+    from google.auth.transport.requests import Request as _Request
+    from google.oauth2.credentials import Credentials
+    from googleapiclient.discovery import build
+    creds = Credentials(token=None, refresh_token=rtok, client_id=cid,
+                        client_secret=csec, token_uri="https://oauth2.googleapis.com/token")
+    creds.refresh(_Request())
+    return build("youtube", "v3", credentials=creds)
+
+
+def kanal_videolari(svc=None, env=None):
+    """Kanaldaki TUM videolari (videoId, title) olarak listeler.
+
+    channels().list(mine=True, part="contentDetails") -> uploads playlist ->
+    playlistItems().list (sayfali). Donus: [{"video_id":..., "title":...}, ...]
+    """
+    svc = svc or _youtube_servis(env)
+    ch = svc.channels().list(mine=True, part="contentDetails").execute()
+    items = (ch or {}).get("items") or []
+    if not items:
+        return []
+    uploads = (((items[0].get("contentDetails") or {}).get("relatedPlaylists") or {})
+               .get("uploads") or "")
+    if not uploads:
+        return []
+    out, gorulen, token, kullanilan_tokenlar = [], set(), None, set()
+    while True:
+        if token in kullanilan_tokenlar:  # ayni sayfa token'i tekrar: sonsuz dongu engeli
+            break
+        kullanilan_tokenlar.add(token)
+        kw = {"playlistId": uploads, "part": "snippet,contentDetails", "maxResults": 50}
+        if token:
+            kw["pageToken"] = token
+        resp = svc.playlistItems().list(**kw).execute() or {}
+        for it in (resp.get("items") or []):
+            snip = it.get("snippet") or {}
+            det = it.get("contentDetails") or {}
+            vid = str(det.get("videoId") or ((snip.get("resourceId") or {}).get("videoId") or "")).strip()
+            if not vid or vid in gorulen:
+                continue
+            gorulen.add(vid)
+            out.append({"video_id": vid, "title": str(snip.get("title") or vid)})
+        token = resp.get("nextPageToken")
+        if not token:
+            return out
+
+
+def _belgesel_kapak_fn():
+    """belgesel_uretici.kapak_uret'i ayni dizinden importlib ile yukler."""
+    import importlib.util as _ilu
+    _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "belgesel_uretici.py")
+    _spec = _ilu.spec_from_file_location("belgesel_kapak", _p)
+    _m = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(_m)
+    return _m.kapak_uret
+
+
+def tum_kapaklari_yenile(svc=None, env=None, kapak_fn=None, tmpdir=None, videolar=None,
+                         model=KAPAK_MODEL_VARSAYILAN, bildir_fn=None):
+    """Kanallaki tum videolarin kapagini saf gorsel (yazisiz) olarak yeniler.
+
+    Her video icin imagen-4.0-generate-001 oncelikli kapak uretilir ve
+    thumbnails().set ile aninda guncellenir. Bir videoda kota/hata olursa
+    digerlerine gecilir; gecici dosyalar her durumda silinir.
+    Donus: {"toplam": n, "guncellendi": k, "hatalar": [...], "sonuclar": [...]}
+    """
+    import tempfile as _tf
+    env = env or _env_oku()
+    svc = svc or _youtube_servis(env)
+    kapak_fn = kapak_fn or _belgesel_kapak_fn()
+    liste = videolar if videolar is not None else kanal_videolari(svc=svc, env=env)
+    from googleapiclient.http import MediaFileUpload
+    kendi_tmp = tmpdir is None
+    tmpdir = tmpdir or _tf.mkdtemp(prefix="yt_kapak_yenile_")
+    sonuclar, hatalar = [], []
+    try:
+        for v in liste:
+            vid = str(v.get("video_id") or "").strip()
+            baslik = str(v.get("title") or vid)
+            if not vid:
+                continue
+            kapak = os.path.join(tmpdir, f"kapak_{vid}.jpg")
+            try:
+                kapak_fn(baslik,
+                         f"Extreme cinematic hero image visualizing '{baslik}', one dramatic "
+                         "focal subject, high-contrast cinematic lighting, photorealistic, "
+                         "wide 16:9 full-bleed composition, no text, no letters, no typography",
+                         kapak, env, model=model)
+                svc.thumbnails().set(videoId=vid,
+                                     media_body=MediaFileUpload(kapak, mimetype="image/jpeg")).execute()
+                sonuclar.append({"video_id": vid, "title": baslik, "durum": "guncellendi",
+                                  "url": f"https://www.youtube.com/watch?v={vid}"})
+                print(f"Kapak guncellendi: {vid} - {baslik[:60]}", flush=True)
+                if bildir_fn is not None:
+                    try:
+                        bildir_fn(f"Kapak güncellendi: {baslik[:80]}\nhttps://www.youtube.com/watch?v={vid}")
+                    except Exception:
+                        pass
+            except Exception as e:
+                hata = f"{type(e).__name__}: {str(e)[:220]}"
+                hatalar.append({"video_id": vid, "title": baslik, "hata": hata})
+                sonuclar.append({"video_id": vid, "title": baslik, "durum": "hata", "hata": hata})
+                print(f"Kapak hatasi ({vid}), diger videoya geciliyor: {hata}", flush=True)
+            finally:
+                for _f in (kapak, kapak + ".ham.jpg"):
+                    try:
+                        if os.path.exists(_f):
+                            os.remove(_f)
+                    except Exception:
+                        pass
+    finally:
+        if kendi_tmp:
+            try:
+                os.rmdir(tmpdir)
+            except Exception:
+                pass
+    return {"toplam": len(sonuclar),
+            "guncellendi": sum(1 for s in sonuclar if s["durum"] == "guncellendi"),
+            "hatalar": hatalar, "sonuclar": sonuclar}
 
 
 def yukle(video_path, baslik, aciklama=None, etiketler=None, gizlilik="public", bolum_no=None):

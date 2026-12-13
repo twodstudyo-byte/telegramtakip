@@ -245,9 +245,28 @@ CRON_SIGORTA_YOL = os.path.join(ROOT, "data", "cron_sigorta.json")
 _GH_REPO_VARSAYILAN = "twodstudyo-byte/telegramtakip"
 
 
+try:
+    from zoneinfo import ZoneInfo
+    TR_ZONE = ZoneInfo("Europe/Istanbul")
+except Exception:  # zoneinfo/tzdata yoksa sabit UTC+3 (Turkiye'de yaz saati yok)
+    from datetime import timedelta as _td_tr
+    TR_ZONE = timezone(_td_tr(hours=3), "Europe/Istanbul")
+
+
+GOZETMEN_ILK_BEKLEME_SN = 10   # acilista ilk taramaya kadar bekleme (sn)
+GOZETMEN_ARALIK_SN = 180       # taramalar arasi sure (3 dakika)
+
+
 def _tr_simdi():
-    from datetime import timedelta as _td2
-    return datetime.now(timezone.utc) + _td2(hours=3)
+    """Su anki Turkiye saati (Europe/Istanbul, UTC+3) - timezone-aware."""
+    return datetime.now(TR_ZONE)
+
+
+def _tr_tarihi(dt):
+    """Aware datetime'i Istanbul tarihine (YYYY-MM-DD) cevirir; naive'i oldugu gibi alir."""
+    if dt.tzinfo is None:
+        return dt.strftime("%Y-%m-%d")
+    return dt.astimezone(TR_ZONE).strftime("%Y-%m-%d")
 
 
 def _cron_kayitlari_oku():
@@ -285,7 +304,7 @@ def _gh_bugun_calisma(workflow, tarih, env=None):
     try:
         import requests as _rq
         r = _rq.get(f"https://api.github.com/repos/{_gh_repo(env)}/actions/workflows/{workflow}/runs",
-                    params={"per_page": 10, "branch": "main"}, headers=_gh_headers(env), timeout=60)
+                    params={"per_page": 100, "branch": "main"}, headers=_gh_headers(env), timeout=60)
         r.raise_for_status()
         for run in (r.json().get("workflow_runs") or []):
             ham = str(run.get("created_at") or "")
@@ -293,8 +312,9 @@ def _gh_bugun_calisma(workflow, tarih, env=None):
                 dt = datetime.fromisoformat(ham.replace("Z", "+00:00"))
                 if dt.tzinfo is None:
                     dt = dt.replace(tzinfo=timezone.utc)
-                from datetime import timedelta as _td3
-                if (dt + _td3(hours=3)).strftime("%Y-%m-%d") == tarih:
+                # created_at (UTC) Istanbul gunune cevrilir: yalnizca BUGUN sayilir,
+                # dun aksamki (TR'de dunden) kosular bugune yazilmaz.
+                if _tr_tarihi(dt) == tarih:
                     return True
             except Exception:
                 continue
@@ -308,10 +328,7 @@ def _yerel_bugun_kaniti(workflow, tarih):
     def _tarih_eslesir(ham):
         try:
             dt = datetime.fromisoformat(str(ham or "").replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                return str(ham)[:10] == tarih
-            from datetime import timedelta as _td4
-            return (dt + _td4(hours=3)).strftime("%Y-%m-%d") == tarih
+            return _tr_tarihi(dt) == tarih
         except Exception:
             return str(ham or "")[:10] == tarih
 
@@ -356,23 +373,25 @@ def cron_sigortasi_kontrol(simdi_tr=None, env=None, bildir_fn=None, tetik_fn=Non
     """Zamaninda calismayan workflow'u telafi eder; ayni gun ayni workflow'u tekrar tetiklemez.
 
     Donus: tetiklenen workflow adlari listesi.
-    - Carsamba(2)/Pazar(6) >=18:15 TR -> haftalik-belgesel.yml
-    - Her gun >=20:15 TR -> gunluk-bolum.yml
-    - Cuma(4) >=16:15 TR -> cizgi-film.yml
-    Bugun calisti kaniti: GitHub API kosulari + yerel kayitlar (yayin/onay/gecmis).
+    - Carsamba(2)/Pazar(6) >=18:05 TR -> haftalik-belgesel.yml
+    - Her gun >=20:05 TR -> gunluk-bolum.yml
+    - Cuma(4) >=16:05 TR -> cizgi-film.yml
+    Bugun calisti kaniti: GitHub API kosulari (created_at Europe/Istanbul gunune gore;
+    yalnizca bugunku kosular sayilir) + yerel kayitlar (yayin/onay/gecmis).
+    Ayni gun ikinci tetikleme data/cron_sigorta.json ile engellenir.
     """
     simdi = simdi_tr or _tr_simdi()
-    tarih = simdi.strftime("%Y-%m-%d")
+    tarih = _tr_tarihi(simdi)
     tetik_fn = tetik_fn or _gh_dispatch
     kayit = _cron_kayitlari_oku()
     yapilanlar = dict(kayit.get("tetiklemeler") or {})
     tetiklendi = []
     adaylar = []
-    if simdi.weekday() in (2, 6) and (simdi.hour, simdi.minute) >= (18, 15):
+    if simdi.weekday() in (2, 6) and (simdi.hour, simdi.minute) >= (18, 5):
         adaylar.append("haftalik-belgesel.yml")
-    if (simdi.hour, simdi.minute) >= (20, 15):
+    if (simdi.hour, simdi.minute) >= (20, 5):
         adaylar.append("gunluk-bolum.yml")
-    if simdi.weekday() == 4 and (simdi.hour, simdi.minute) >= (16, 15):
+    if simdi.weekday() == 4 and (simdi.hour, simdi.minute) >= (16, 5):
         adaylar.append("cizgi-film.yml")
     for workflow in adaylar:
         if yapilanlar.get(workflow) == tarih:
