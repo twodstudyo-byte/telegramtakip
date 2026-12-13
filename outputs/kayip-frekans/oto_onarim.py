@@ -241,8 +241,180 @@ def _requirements_eksik():
     return eksik
 
 
+CRON_SIGORTA_YOL = os.path.join(ROOT, "data", "cron_sigorta.json")
+_GH_REPO_VARSAYILAN = "twodstudyo-byte/telegramtakip"
+
+
+def _tr_simdi():
+    from datetime import timedelta as _td2
+    return datetime.now(timezone.utc) + _td2(hours=3)
+
+
+def _cron_kayitlari_oku():
+    try:
+        v = json.load(open(CRON_SIGORTA_YOL, encoding="utf-8")) or {}
+        return v if isinstance(v, dict) else {}
+    except Exception:
+        return {}
+
+
+def _cron_tetiklendi_isaretle(workflow, tarih):
+    os.makedirs(os.path.dirname(CRON_SIGORTA_YOL), exist_ok=True)
+    v = _cron_kayitlari_oku()
+    tetik = dict(v.get("tetiklemeler") or {})
+    tetik[workflow] = tarih
+    v["tetiklemeler"] = tetik
+    v["updated_at"] = _simdi_iso()
+    json.dump(v, open(CRON_SIGORTA_YOL, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+
+
+def _gh_headers(env):
+    token = str((env or {}).get("GITHUB_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+    return {"Accept": "application/vnd.github+json", "User-Agent": "oto-onarim/1.0",
+            "Authorization": f"Bearer {token}"} if token else None
+
+
+def _gh_repo(env=None):
+    env = env or {}
+    return (str(env.get("GITHUB_REPOSITORY") or os.environ.get("GITHUB_REPOSITORY") or "")
+            or _GH_REPO_VARSAYILAN).strip()
+
+
+def _gh_bugun_calisma(workflow, tarih, env=None):
+    """GitHub API: workflow bugun (TR) herhangi bir kosu baslatmis mi?"""
+    try:
+        import requests as _rq
+        r = _rq.get(f"https://api.github.com/repos/{_gh_repo(env)}/actions/workflows/{workflow}/runs",
+                    params={"per_page": 10, "branch": "main"}, headers=_gh_headers(env), timeout=60)
+        r.raise_for_status()
+        for run in (r.json().get("workflow_runs") or []):
+            ham = str(run.get("created_at") or "")
+            try:
+                dt = datetime.fromisoformat(ham.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                from datetime import timedelta as _td3
+                if (dt + _td3(hours=3)).strftime("%Y-%m-%d") == tarih:
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False
+
+
+def _yerel_bugun_kaniti(workflow, tarih):
+    """API'ye ulasilamazsa yerel kayitlara gore bugun calisma kaniti arar."""
+    def _tarih_eslesir(ham):
+        try:
+            dt = datetime.fromisoformat(str(ham or "").replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                return str(ham)[:10] == tarih
+            from datetime import timedelta as _td4
+            return (dt + _td4(hours=3)).strftime("%Y-%m-%d") == tarih
+        except Exception:
+            return str(ham or "")[:10] == tarih
+
+    try:
+        if workflow == "gunluk-bolum.yml":
+            onay = json.load(open(os.path.join(ROOT, "data", "onay_bekleyen.json"), encoding="utf-8")) or {}
+            if _tarih_eslesir((onay.get("pending") or {}).get("created_at")):
+                return True
+        if workflow in ("gunluk-bolum.yml", "haftalik-belgesel.yml"):
+            g = json.load(open(os.path.join(ROOT, "data", "yayin_gecmisi.json"), encoding="utf-8")) or []
+            for e in g if isinstance(g, list) else []:
+                if not _tarih_eslesir(e.get("yukleme_at")):
+                    continue
+                if workflow == "haftalik-belgesel.yml" and int(e.get("bolum_no") or 0) == 0:
+                    return True
+                if workflow == "gunluk-bolum.yml" and int(e.get("bolum_no") or 0) >= 1:
+                    return True
+        if workflow == "haftalik-belgesel.yml":
+            bg = json.load(open(os.path.join(ROOT, "data", "belgesel_gecmisi.json"), encoding="utf-8")) or {}
+            for k in (bg.get("kayitlar") or []):
+                if _tarih_eslesir(k.get("secim_at") or k.get("tarih")):
+                    return True
+        if workflow == "cizgi-film.yml":
+            cg = json.load(open(os.path.join(ROOT, "data", "cizgi_film_gecmisi.json"), encoding="utf-8")) or {}
+            for k in (cg.get("kayitlar") or []):
+                if _tarih_eslesir(k.get("tarih") or k.get("secim_at")):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
+def _gh_dispatch(workflow, env=None):
+    """GitHub REST API ile workflow_dispatch tetikler (204 basari)."""
+    import requests as _rq
+    r = _rq.post(f"https://api.github.com/repos/{_gh_repo(env)}/actions/workflows/{workflow}/dispatches",
+                 json={"ref": "main"}, headers=_gh_headers(env), timeout=120)
+    return r.status_code == 204
+
+
+def cron_sigortasi_kontrol(simdi_tr=None, env=None, bildir_fn=None, tetik_fn=None, calisma_fn=None):
+    """Zamaninda calismayan workflow'u telafi eder; ayni gun ayni workflow'u tekrar tetiklemez.
+
+    Donus: tetiklenen workflow adlari listesi.
+    - Carsamba(2)/Pazar(6) >=18:15 TR -> haftalik-belgesel.yml
+    - Her gun >=20:15 TR -> gunluk-bolum.yml
+    - Cuma(4) >=16:15 TR -> cizgi-film.yml
+    Bugun calisti kaniti: GitHub API kosulari + yerel kayitlar (yayin/onay/gecmis).
+    """
+    simdi = simdi_tr or _tr_simdi()
+    tarih = simdi.strftime("%Y-%m-%d")
+    tetik_fn = tetik_fn or _gh_dispatch
+    kayit = _cron_kayitlari_oku()
+    yapilanlar = dict(kayit.get("tetiklemeler") or {})
+    tetiklendi = []
+    adaylar = []
+    if simdi.weekday() in (2, 6) and (simdi.hour, simdi.minute) >= (18, 15):
+        adaylar.append("haftalik-belgesel.yml")
+    if (simdi.hour, simdi.minute) >= (20, 15):
+        adaylar.append("gunluk-bolum.yml")
+    if simdi.weekday() == 4 and (simdi.hour, simdi.minute) >= (16, 15):
+        adaylar.append("cizgi-film.yml")
+    for workflow in adaylar:
+        if yapilanlar.get(workflow) == tarih:
+            continue  # bugun zaten tetiklendi (mukerrer engeli)
+        bugun_calisti = False
+        if calisma_fn is not None:
+            bugun_calisti = bool(calisma_fn(workflow, tarih))
+        else:
+            bugun_calisti = _gh_bugun_calisma(workflow, tarih, env) or _yerel_bugun_kaniti(workflow, tarih)
+        if bugun_calisti:
+            continue
+        try:
+            ok = bool(tetik_fn(workflow, env))
+        except Exception as e:
+            print(f"UYARI: cron sigortasi tetikleme basarisiz ({workflow}): {e}", flush=True)
+            ok = False
+        if not ok:
+            continue
+        _cron_tetiklendi_isaretle(workflow, tarih)
+        yapilanlar[workflow] = tarih
+        tetiklendi.append(workflow)
+        mesaj = (f"⏰ [Cron Sigortası] GitHub zamanlayıcısı geciktiği için {workflow} "
+                 "otomatik olarak tetiklendi.")
+        if bildir_fn is not None:
+            try:
+                bildir_fn(mesaj)
+            except Exception:
+                pass
+        else:
+            _telegram_bildir(mesaj)
+    return tetiklendi
+
+
 def sessiz_tarama_yap(manuel: bool = False):
-    """Hafif saglik taramasi; sorun varsa oneri uretir, yoksa manuelde saglik doner."""
+    """Hafif saglik taramasi; sorun varsa oneri uretir, yoksa manuelde saglik doner.
+
+    Once GitHub Actions cron sigortasi kontrol edilir (geciken workflow telafi edilir).
+    """
+    try:
+        cron_sigortasi_kontrol()
+    except Exception as e:
+        print(f"UYARI: cron sigortasi kontrolu basarisiz: {e}", flush=True)
     sorunlar = []
     try:
         _rc, _out = _calistir([sys.executable, os.path.join(HERE, "saglik_kontrol.py")], timeout=900)
