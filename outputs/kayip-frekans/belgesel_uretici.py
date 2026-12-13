@@ -584,50 +584,145 @@ def _gorseli_kaydet(data, cikti):
         raise TypeError(f"gorsel donusu kaydedilemedi (tip={type(data).__name__}): {e}") from e
 
 
+def _parlaklik_olce(data):
+    """Gorsel verisinin ortalama parlakligi (0-255 Luma ortalamasi)."""
+    try:
+        import numpy as _np
+        from PIL import Image as _PI
+        if isinstance(data, (bytes, bytearray)):
+            import io as _io
+            im = _PI.open(_io.BytesIO(bytes(data))).convert("L")
+            return float(_np.asarray(im, dtype=_np.float32).mean())
+        arr = _np.asarray(data.convert("L") if hasattr(data, "convert") else data, dtype=_np.float32)
+        return float(arr.mean())
+    except Exception:
+        return 0.0
+
+
+def _parlaklik_kontrol(data, esik=20.0):
+    deger = _parlaklik_olce(data)
+    if deger < esik:
+        raise ValueError(f"karanlik/siyah gorsel reddedildi (ortalama parlaklik {deger:.1f} < {esik})")
+    return deger
+
+
+def _gemini_gorsel_uret(prompt, env, seed=None):
+    """Google AI Studio ile gorsel uretir: imagen-3.0-generate-002 -> gemini-2.0-flash-exp-image-generation."""
+    key = (env.get("GEMINI_API_KEY") or "").strip()
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY yok")
+    from google import genai
+    from google.genai import types
+    try:
+        client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60_000))
+    except Exception:
+        client = genai.Client(api_key=key)
+    son_hata = None
+    # 1) Imagen
+    try:
+        cfg_kw = {"number_of_images": 1, "aspect_ratio": "16:9"}
+        if seed is not None:
+            cfg_kw["seed"] = int(seed)
+        resp = client.models.generate_images(
+            model="imagen-3.0-generate-002", prompt=prompt,
+            config=types.GenerateImagesConfig(**cfg_kw))
+        imgeler = getattr(resp, "generated_images", None) or getattr(resp, "images", None) or []
+        for im in imgeler:
+            b = getattr(im, "image_bytes", None) or getattr(getattr(im, "image", None), "image_bytes", None)
+            if b:
+                return bytes(b)
+        raise RuntimeError("Imagen yaniti bos dondu")
+    except Exception as e:
+        son_hata = e
+        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+            raise
+    # 2) Gemini flash image-generation
+    resp = client.models.generate_content(
+        model="gemini-2.0-flash-exp-image-generation", contents=prompt,
+        config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]))
+    for cand in (getattr(resp, "candidates", None) or []):
+        parcalar = getattr(getattr(cand, "content", None), "parts", None) or []
+        for parca in parcalar:
+            inline = getattr(parca, "inline_data", None)
+            b = getattr(inline, "data", None) if inline is not None else None
+            if b:
+                return bytes(b)
+    raise RuntimeError(f"Gemini gorsel modelleri basarisiz: {son_hata}")
+
+
+def _zengin_gradyan_fallback(prompt, cikti, seed=None):
+    """Konuya gore cok katmanli sinematik gradyan + isik pariltisi + vinyet (asla duz siyah degil)."""
+    import random as _rnd
+    import numpy as _np
+    from PIL import Image as _PI, ImageDraw as _PD
+    p = str(prompt or "").lower()
+    if any(k in p for k in ("mars", "uzay", "planet", "rocket", "astronaut", "galaxy", "nebula")):
+        ust, alt, glow = (24, 16, 68), (196, 84, 62), (255, 170, 90)
+    elif any(k in p for k in ("tarih", "history", "antik", "ancient", "osmanlı", "ottoman", "ruin")):
+        ust, alt, glow = (58, 36, 18), (214, 154, 74), (255, 200, 110)
+    elif any(k in p for k in ("gizem", "mystery", "secret", "fog", "dark forest")):
+        ust, alt, glow = (18, 34, 66), (64, 140, 160), (120, 230, 230)
+    elif any(k in p for k in ("çocuk", "cocuk", "kids", "cute", "storybook", "masal")):
+        ust, alt, glow = (120, 200, 250), (255, 210, 170), (255, 240, 190)
+    else:
+        ust, alt, glow = (18, 28, 60), (214, 154, 74), (255, 190, 90)
+    W, H = 1920, 1080
+    yy, xx = _np.mgrid[0:H, 0:W].astype(_np.float32)
+    oran = (yy / H)[..., None]
+    arr = (_np.array(ust, dtype=_np.float32) * (1 - oran) + _np.array(alt, dtype=_np.float32) * oran)
+    rng = _rnd.Random(int(seed or 42))
+    gx, gy = rng.uniform(0.3, 0.7) * W, rng.uniform(0.3, 0.55) * H
+    dist = _np.sqrt(((xx - gx) / W) ** 2 + ((yy - gy) / H) ** 2)
+    parlama = _np.exp(-(dist ** 2) / 0.06)[..., None]
+    arr += parlama * _np.array(glow, dtype=_np.float32) * 0.55
+    # vinyet: kenarlar hafif koyulasir (merkez pariltisi korunur)
+    vinyet = 1.0 - 0.42 * _np.clip(dist * 1.35 - 0.45, 0, 1) ** 2
+    arr *= vinyet[..., None]
+    img = _PI.fromarray(_np.clip(arr, 0, 255).astype("uint8"), mode="RGB")
+    d = _PD.Draw(img, "RGBA")
+    for _ in range(42):  # isik lekeleri / yildizlar / kivilcimlar
+        x, y, rr = rng.randint(0, W), rng.randint(0, H), rng.randint(14, 120)
+        d.ellipse([x - rr, y - rr // 2, x + rr, y + rr // 2], fill=glow + (36,))
+    for _ in range(90):
+        x, y = rng.randint(0, W - 1), rng.randint(0, H - 1)
+        d.ellipse([x - 3, y - 3, x + 3, y + 3], fill=(255, 244, 200, 200))
+    os.makedirs(os.path.dirname(cikti), exist_ok=True)
+    img.save(cikti, quality=92)
+    return cikti
+
+
 def gorsel_uret(prompt, cikti, env, seed=None, force=False):
-    """Gemini (16:9) -> Pollinations (1920x1080, seed'li) -> degrade yedek ile gorsel."""
+    """Google AI Studio (Imagen/Gemini image) -> Pollinations -> zengin gradyan fallback.
+
+    Her uretilen gorsel ortalama parlaklik >= 20 kontrolunden gecer; siyah/karanlik
+    goruntu reddedilir ve sonraki saglayici denenir. Hicbir yol duz siyah birakmaz.
+    """
     if not force and os.path.exists(cikti) and os.path.getsize(cikti) > 8000:
         return cikti
     os.makedirs(os.path.dirname(cikti), exist_ok=True)
     sys.path.insert(0, os.path.join(HERE, "src"))
+    key = (env.get("GEMINI_API_KEY") or "").strip() if isinstance(env, dict) else ""
+    if key and not _GEMINI_429["var"]:
+        try:
+            data = _gemini_gorsel_uret(prompt, env, seed=seed)
+            _parlaklik_kontrol(data)
+            return _gorseli_kaydet(data, cikti)
+        except Exception as e:
+            print(f"  [gorsel] Google AI Studio atlandi: {e}", flush=True)
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or "Too Many Requests" in str(e):
+                _GEMINI_429["var"] = True
+                print("  [gorsel] Gemini 429 alindi; kalan sahneler dogrudan Pollinations ile uretilecek.", flush=True)
+    elif _GEMINI_429["var"]:
+        print("  [gorsel] Gemini 429 kilidi aktif; Pollinations'a geciliyor.", flush=True)
     try:
         import gemini_bg as gb
-        key = (env.get("GEMINI_API_KEY") or "").strip()
-        if key and not _GEMINI_429["var"]:
-            try:
-                _p2 = f"{prompt}, unique composition variation seed {seed}" if seed else prompt
-                data, _src = gb.gen_gemini(key, _p2, "gemini-3-pro-image", "16:9")
-                return _gorseli_kaydet(data, cikti)
-            except Exception as e:
-                print(f"  [gorsel] Gemini atlandi: {e}", flush=True)
-                if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e) or "Too Many Requests" in str(e):
-                    _GEMINI_429["var"] = True
-                    print("  [gorsel] Gemini 429 alindi; kalan sahneler dogrudan Pollinations ile uretilecek.", flush=True)
-        elif _GEMINI_429["var"]:
-            print("  [gorsel] Gemini 429 kilidi aktif; Pollinations'a geciliyor.", flush=True)
         data, _src = gb.gen_pollinations(prompt, width=1920, height=1080, seed=seed)
+        _parlaklik_kontrol(data)
         return _gorseli_kaydet(data, cikti)
     except Exception as e:
-        print(f"  [gorsel] uretim basarisiz, degrade yedek: {e}", flush=True)
-    # Son care: degrade + vinyet cizimi (asla cokmez)
-    from PIL import Image, ImageDraw
-    img = Image.new("RGB", (1920, 1080))
-    px = img.load()
-    import random as _rnd
-    rng = _rnd.Random(42)
-    ust = (18, 28, 48)
-    alt = (214, 154, 74)
-    for y in range(1080):
-        oran = y / 1080
-        c = tuple(int(ust[i] + (alt[i] - ust[i]) * oran) for i in range(3))
-        for x in range(0, 1920, 24):
-            px[x, y] = c
-    d = ImageDraw.Draw(img, "RGBA")
-    for _ in range(26):
-        x, y, rr = rng.randint(0, 1920), rng.randint(0, 1080), rng.randint(30, 160)
-        d.ellipse([x - rr, y - rr // 2, x + rr, y + rr // 2], fill=(255, 190, 90, 26))
-    img.save(cikti, quality=90)
-    return cikti
+        print(f"  [gorsel] Pollinations basarisiz ({e}); zengin gradyan fallback kullaniliyor.", flush=True)
+    return _zengin_gradyan_fallback(prompt, cikti, seed=seed)
+
 
 
 def _font(boyut, kalin=True):
@@ -644,6 +739,56 @@ def _kapak_basligi(baslik):
     kelimeler = [w.strip(" :!-") for w in str(baslik or "").split()]
     anlamli = [w for w in kelimeler if w and w.lower() not in _DUR_KELIMELER] or kelimeler
     return " ".join(anlamli[:3]).upper()
+
+
+def _kapak_satirlari(baslik, max_genislik=1024):
+    """Basligi %10 guvenlik marjina (1024px) sigacak sekilde satirlara boler.
+
+    Donus: (satirlar, font_boyutu, blok_genisligi). Font en buyukten kucule dogru
+    denenir; tek basina sigmayan uzun kelimeler karakter karakter bolunur.
+    """
+    from PIL import Image as _PI
+    kelimeler = _kapak_basligi(baslik).split()
+    if not kelimeler:
+        return [], 64, 0
+    _dummy = _PI.new("RGB", (8, 8))
+    from PIL import ImageDraw as _PD
+    d = _PD.Draw(_dummy)
+    for boyut in range(92, 33, -4):
+        f = _font(boyut)
+        satirlar, cur = [], ""
+        for w in kelimeler:
+            deneme = (cur + " " + w).strip()
+            if d.textlength(deneme, font=f) <= max_genislik or not cur:
+                cur = deneme
+            else:
+                satirlar.append(cur)
+                cur = w
+        if cur:
+            satirlar.append(cur)
+        if satirlar and all(d.textlength(s, font=f) <= max_genislik for s in satirlar):
+            genislik = max(d.textlength(s, font=f) for s in satirlar)
+            return satirlar, boyut, int(genislik)
+    # En kucuk boyutta bile sigmiyorsa karakter bol
+    f = _font(36)
+    satirlar, cur = [], ""
+    for w in kelimeler:
+        while d.textlength(w, font=f) > max_genislik and len(w) > 1:
+            kes = 1
+            while kes < len(w) and d.textlength(w[:kes + 1], font=f) <= max_genislik:
+                kes += 1
+            satirlar.append(w[:kes])
+            w = w[kes:]
+        deneme = (cur + " " + w).strip()
+        if d.textlength(deneme, font=f) <= max_genislik or not cur:
+            cur = deneme
+        else:
+            satirlar.append(cur)
+            cur = w
+    if cur:
+        satirlar.append(cur)
+    genislik = max([d.textlength(s, font=f) for s in satirlar] or [0])
+    return satirlar[:4], 36, int(genislik)
 
 
 def kapak_uret(baslik, prompt, cikti, env):
@@ -664,23 +809,19 @@ def kapak_uret(baslik, prompt, cikti, env):
     for x in range(0, 760):
         oran = 1 - x / 760
         d.line([(x, 0), (x, 720)], fill=tuple(int(6 * oran) for _ in range(3)))
-    baslik3 = _kapak_basligi(baslik)
-    kelimeler, satirlar, cur = baslik3.split(), [], ""
-    f = _font(88)
-    for w in kelimeler:
-        deneme = (cur + " " + w).strip()
-        if d.textlength(deneme, font=f) <= 700 or not cur:
-            cur = deneme
-        else:
-            satirlar.append(cur)
-            cur = w
-    if cur:
-        satirlar.append(cur)
-    y = 250
+    satirlar, boyut, blok_w = _kapak_satirlari(baslik, max_genislik=1024)
+    f = _font(boyut)
+    satir_h = int(boyut * 1.25)
+    blok_h = satir_h * len(satirlar)
+    y0 = max(60, 300 - blok_h // 2)
+    x0 = max(100, (1280 - blok_w) // 2 - 34)
+    x1 = min(1180, x0 + blok_w + 68)
+    d.rounded_rectangle([x0, y0 - 22, x1, y0 + blok_h + 22], radius=22, fill=(0, 0, 0, 150))
+    y = y0
     for s in satirlar[:3]:
-        d.text((52, y), s, fill=(255, 255, 255), font=f,
-               stroke_width=10, stroke_fill=(0, 0, 0))
-        y += 104
+        d.text((640, y), s, fill=(255, 255, 255), font=f, anchor="ma",
+               stroke_width=8, stroke_fill=(0, 0, 0))
+        y += satir_h
     img.save(cikti, quality=92)
     return cikti
 
