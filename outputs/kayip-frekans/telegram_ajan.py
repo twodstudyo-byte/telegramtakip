@@ -1040,7 +1040,9 @@ SYSTEM_PROMPT = (
     "'Ne yapabilirim', 'Nasıl ilerleyelim', 'Kısa özet' gibi şablon listeler dökme. "
     "Bunun yerine doğrudan ilgili JSON/kod dosyasını (ör. data/hikaye_durumu.json, "
     "data/onay_bekleyen.json, data/yayin_gecmisi.json) dosya_oku aracıyla okuyup "
-    "YALNIZCA sorulan sorunun net, kısa ve doğrudan cevabını ver."
+    "YALNIZCA sorulan sorunun net, kısa ve doğrudan cevabını ver. "
+    "dosya_oku/komut_calistir çıktısındaki JSON/ham veriyi kullanıcıya asla ham gösterme; "
+    "mutlaka 2-3 cümlelik akıcı ve anlaşılır Türkçe bir özet olarak yanıtla."
 )
 
 
@@ -1131,6 +1133,78 @@ def _cerebras_models(key):
     return out
 
 
+def _tool_sonuc_ozetle(metin):
+    """Arac ciktisini (JSON/ham metin) 2-3 cumlelik akici Turkce ozete cevirir.
+
+    Ham JSON listesi/sözlüğü kullanıcıya ASLA aynen gösterilmez.
+    """
+    s = str(metin or "").strip()
+    if not s:
+        return "Sonuç boş döndü."
+    try:
+        veri = json.loads(s)
+    except Exception:
+        veri = None
+    if isinstance(veri, list):
+        cumleler = [f"Toplam {len(veri)} kayıt bulundu."]
+        platforms = {}
+        bolumler = set()
+        for x in veri:
+            if isinstance(x, dict):
+                if x.get("platform"):
+                    platforms[str(x["platform"])] = platforms.get(str(x["platform"]), 0) + 1
+                try:
+                    if int(x.get("bolum_no") or 0) > 0:
+                        bolumler.add(int(x["bolum_no"]))
+                except Exception:
+                    pass
+        if platforms:
+            dagilim = ", ".join(f"{k} {v}" for k, v in sorted(platforms.items()))
+            cumleler.append(f"Dağılım: {dagilim}.")
+        if bolumler:
+            cumleler.append(f"İlgili bölümler: {', '.join(str(b) for b in sorted(bolumler))}.")
+        son = veri[-1] if veri else {}
+        if isinstance(son, dict) and son.get("baslik"):
+            cumleler.append(f"En güncel kayıt: {str(son['baslik'])[:120]}.")
+        elif isinstance(son, dict) and son.get("video_id"):
+            cumleler.append(f"En güncel kaydın kimliği: {son['video_id']}.")
+        return " ".join(cumleler)[:900]
+    if isinstance(veri, dict):
+        onemli = []
+        for k in ("durum", "son_yayinlanan_bolum", "bolum", "bolum_adi", "kazanan"):
+            if k in veri:
+                _ad = {"son_yayinlanan_bolum": "Son yayınlanan bölüm", "bolum_adi": "Bölüm adı"}.get(k, k)
+                onemli.append(f"{_ad}: {veri[k]}")
+        if veri.get("pending"):
+            _p = veri["pending"]
+            onemli.append(f"bekleyen bölüm: {_p.get('bolum_no', '-')} ({_p.get('baslik', '')})")
+        if veri.get("oylar"):
+            onemli.append(f"oylar: {veri['oylar']}")
+        if onemli:
+            return " ".join(f"{x}." if not str(x).endswith(".") else str(x) for x in onemli[:3])[:900]
+        return f"Dosyada {len(veri)} alan var; başlıca alanlar: {', '.join(list(veri)[:6])}."
+    temiz = " ".join(s.split())
+    if len(temiz) <= 450:
+        return temiz
+    kesim = temiz[:450]
+    nokta = max(kesim.rfind(". "), kesim.rfind("! "), kesim.rfind("? "))
+    return (kesim[:nokta + 1] if nokta > 120 else kesim) + " …"
+
+
+def _yaniti_temizle(metin):
+    """Saglayici yaniti ham JSON ise Turkce ozete cevirir; degilse oldugu gibi birakir."""
+    s = str(metin or "").strip()
+    if s.startswith("{") or s.startswith("["):
+        try:
+            json.loads(s)
+                # gecerli JSON: ozetle (kisa yanitlar etkilenmez)
+            if len(s) > 160:
+                return _tool_sonuc_ozetle(s)
+        except Exception:
+            pass
+    return metin
+
+
 def _tool_calistir(name, args, _seen, _dup):
     """Ayni arac + ayni parametre tekrarini engeller (15-adim dongu kilidi).
 
@@ -1145,8 +1219,7 @@ def _tool_calistir(name, args, _seen, _dup):
     if _anahtar in _seen:
         _dup[_anahtar] = _dup.get(_anahtar, 0) + 1
         if _dup[_anahtar] >= 2:
-            _oz = " ".join(str(_seen[_anahtar]).split())[:700]
-            return (f"İşlemi tekrar çalıştırmadan mevcut sonuçla bitiriyorum:\n{_oz}", True)
+            return (_tool_sonuc_ozetle(_seen[_anahtar]), True)
         return _seen[_anahtar], False
     try:
         _sonuc = TOOL_EXEC[name](args or {})
@@ -1503,7 +1576,7 @@ def llm_turn(cfg, user_text):
                 continue
             out = _provider_call(_name, _fn, cfg, user_text, errs)
             if out is not None and str(out).strip():
-                return out
+                return _yaniti_temizle(out)
             if out is not None:
                 errs.append(f"{_name}: bos yanit")
     except Exception as e:
