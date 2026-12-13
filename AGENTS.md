@@ -109,6 +109,8 @@
   Eski `llama-3.1-70b-versatile` modeli kullanılmamalıdır.
   Diğer kullanıcılar yoksayılır. (Yerel botlar production sırasında kapalı tutulur;
   bulut iş akışları önizleme gönderimini tek seferlik API çağrısıyla yapar.)
+  Soru/bilgi isteklerinde uzun tanıtım veya şablon listeler yok: ilgili JSON/kod
+  dosyası `dosya_oku` ile okunup yalnızca sorulan soruya kısa ve doğrudan cevap verilir.
 - Yorumlar: yayınlanmış **tüm** videolar taranır; yanıtlar karakter ağzından asla
   değil, **yapımcı/sayfa sesiyle** (2D Stüdyo). Spam filtresi + idempotency
   (işlenmiş yorum ID takibi) zorunludur; aynı yoruma iki kez yanıt verilmez.
