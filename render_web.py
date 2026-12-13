@@ -55,7 +55,25 @@ def _kesin_onay(metin):
     return str(metin or "").strip().lower() in KESIN_ONAY_KELIMELERI
 
 
+def _oto_dongu():
+    """5 dakikada bir sessiz oto-onarim taramasi (Render arka plan gozetmeni)."""
+    while True:
+        time.sleep(300)
+        try:
+            import oto_onarim as _oto
+            _oto.sessiz_tarama_yap(manuel=False)
+        except Exception as e:
+            print("oto_onarim gozetmen hatasi:", e, flush=True)
+
+
+_OTO_BASLADI = {"v": False}
+
+
 def _agent_loop():
+    if not _OTO_BASLADI["v"]:
+        _OTO_BASLADI["v"] = True
+        os.environ["_OTO_DONGU_RENDER"] = "1"  # telegram_ajan.main ayni donguyu ikinci kez baslatmasin
+        threading.Thread(target=_oto_dongu, daemon=True, name="oto-onarim-gozetmen").start()
     while True:
         try:
             import telegram_ajan as tg

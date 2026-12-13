@@ -1,0 +1,274 @@
+# -*- coding: utf-8 -*-
+"""
+7/24 Aktif Guncelleme ve Insan Onayli Onarim Modulu.
+
+- hata_bildir_ve_oner(kaynak, hata_metni): LLM zinciri (telegram_ajan.llm_turn,
+  lazy import ile dongusel bagimlilik yok) hatayi analiz eder; kok neden + dosya +
+  kesin cozum plani data/bekleyen_duzeltme.json'a yazilir (kod henuz degismez).
+  Ayni hata ozeti/dosya icin bekleyen kayit varsa Telegram'a TEKRAR mesaj atilmaz
+  (anti-spam / tekil bildirim kilidi).
+- duzeltmeyi_uygula(): yamayi uygular, py_compile + saglik_kontrol calistirir.
+  SONUC: TEMIZ degilse git checkout -- . ile aninda geri alir ve kaydi siler;
+  TEMIZ ise kaydi temizleyip git add/commit/push ile canliya alir.
+- sessiz_tarama_yap(manuel=False): saglik + requirements + JSON + anahtar kontrolu;
+  sorun varsa oneri uretir, yoksa manuel=True'da saglik mesaji doner, arka planda sessiz.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+BEKLEYEN_YOL = os.path.join(ROOT, "data", "bekleyen_duzeltme.json")
+KRITIK_ESIK = "SONUC: TEMIZ"
+
+
+def _simdi_iso():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _kayitlari_oku():
+    try:
+        v = json.load(open(BEKLENEN_YOL, encoding="utf-8")) or {}
+        k = v.get("kayitlar") if isinstance(v, dict) else v
+        return k if isinstance(k, list) else []
+    except Exception:
+        return []
+
+
+def _kayitlari_yaz(kayitlar):
+    os.makedirs(os.path.dirname(BEKLENEN_YOL), exist_ok=True)
+    json.dump({"kayitlar": kayitlar, "updated_at": _simdi_iso()},
+              open(BEKLENEN_YOL, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+
+
+def _anahtar(kaynak, ozet, dosya):
+    ham = f"{kaynak}|{ozet}|{dosya or ''}"
+    return hashlib.sha256(" ".join(ham.split()).lower().encode("utf-8")).hexdigest()[:20]
+
+
+def _llm_analiz(kaynak, hata_metni, llm_fn=None):
+    """Hata metnini LLM zinciriyle analiz eder; donus dict veya None."""
+    prompt = (
+        "2D Studyo telegram ajaninda yakalanan kritik hatayi analiz et. "
+        "Sadece JSON dondur: {\"ozet\":\"<kisa sorun ozeti>\",\"dosya\":\"<etkilenecek dosya yolu>\","
+        "\"degisiklik_ozeti\":\"<net cozum ozeti>\",\"eski\":\"<degisecek eski metnin TAMAMI>\","
+        "\"yeni\":\"<yerine gelecek yeni metnin TAMAMI>\"}. "
+        "Eski/yeni metinleri dosya iceriginden birebir kopyalanabilir sekilde ver; "
+        "egim/legal tradeoffs yok, kesin minimal yama oner.\n"
+        f"KAYNAK: {kaynak}\nHATA:\n{str(hata_metni)[:4000]}")
+    if llm_fn is not None:
+        try:
+            cikti = llm_fn(prompt)
+            if isinstance(cikti, dict):
+                return cikti
+            s, e = str(cikti).find("{"), str(cikti).rfind("}")
+            return json.loads(str(cikti)[s:e + 1]) if s >= 0 and e > s else {}
+        except Exception:
+            return {}
+    try:
+        import telegram_ajan as _tg
+        cfg = _tg.env_cfg()
+        yanit = _tg.llm_turn(cfg, prompt)
+        s, e = str(yanit).find("{"), str(yanit).rfind("}")
+        return json.loads(str(yanit)[s:e + 1]) if s >= 0 and e > s else {}
+    except Exception as e:
+        print(f"UYARI: oto_onarim LLM analizi basarisiz: {e}", flush=True)
+        return {}
+
+
+def _telegram_bildir(metin, bildir_fn=None):
+    if bildir_fn is not None:
+        try:
+            return bool(bildir_fn(metin))
+        except Exception:
+            return False
+    try:
+        import telegram_ajan as _tg
+        cfg = _tg.env_cfg()
+        if cfg.get("token") and cfg.get("admin"):
+            _tg.send_message(cfg, cfg["admin"], metin)
+            return True
+    except Exception as e:
+        print(f"UYARI: oto_onarim Telegram bildirimi basarisiz: {e}", flush=True)
+    return False
+
+
+def hata_bildir_ve_oner(kaynak: str, hata_metni: str, llm_fn=None, bildir_fn=None):
+    """Hatayi analiz eder, oneri kaydini yazar, admine bildirir. Anti-spam kilitli."""
+    analiz = _llm_analiz(kaynak, hata_metni, llm_fn) or {}
+    ozet = str(analiz.get("ozet") or "").strip() or (str(hata_metni).strip().splitlines() or ["hata"])[0][:160]
+    dosya = str(analiz.get("dosya") or "").strip()
+    degisiklik = str(analiz.get("degisiklik_ozeti") or "").strip() or "Manuel inceleme gerekli"
+    anahtar = _anahtar(kaynak, ozet, dosya)
+    kayitlar = _kayitlari_oku()
+    for k in kayitlar:
+        if k.get("anahtar") == anahtar or (dosya and k.get("dosya") == dosya and k.get("durum") == "bekliyor"):
+            print(f"Oto-onarim anti-spam: mevcut kayit kullanildi ({k.get('id')}), tekrar bildirim yok.", flush=True)
+            return k
+    kayit = {
+        "id": anahtar, "anahtar": anahtar, "kaynak": kaynak,
+        "hata_metni": str(hata_metni)[:4000], "ozet": ozet, "dosya": dosya,
+        "degisiklik_ozeti": degisiklik,
+        "yama": {"dosya": dosya, "eski": str(analiz.get("eski") or ""), "yeni": str(analiz.get("yeni") or "")},
+        "durum": "bekliyor", "tespit_at": _simdi_iso()}
+    kayitlar.append(kayit)
+    _kayitlari_yaz(kayitlar)
+    mesaj = ("🛠️ [7/24 Onarım Gözetmeni]\n"
+             f"Kaynak: {kaynak}\n"
+             f"Tespit Edilen Sorun: {ozet}\n"
+             f"Önerilen Güncelleme: {dosya} — {degisiklik}\n"
+             "Onaylamak için: /duzelt_onayla | İptal için: /duzelt_iptal")
+    kayit["bildirim_gonderildi"] = _telegram_bildir(mesaj, bildir_fn)
+    # bildirilen durumu kayda isle (salt-okunur degil, tekrar yaz)
+    _kayitlari_yaz(kayitlar)
+    return kayit
+
+
+def bekleyen_duzeltmeyi_iptal_et():
+    """Bekleyen kayitlari siler; silinen sayisini doner."""
+    kayitlar = _kayitlari_oku()
+    bekleyen = [k for k in kayitlar if k.get("durum") == "bekliyor"]
+    if not bekleyen:
+        return 0
+    kalan = [k for k in kayitlar if k.get("durum") != "bekliyor"]
+    try:
+        if kalan:
+            _kayitlari_yaz(kalan)
+        elif os.path.exists(BEKLENEN_YOL):
+            os.remove(BEKLENEN_YOL)
+    except Exception:
+        pass
+    return len(bekleyen)
+
+
+def _calistir(cmd, cwd=None, timeout=600):
+    r = subprocess.run([str(c) for c in cmd], cwd=cwd or ROOT,
+                       capture_output=True, text=True, timeout=timeout)
+    return r.returncode, (r.stdout or "") + (r.stderr or "")
+
+
+def _bekleyen_kaydi_sil(kayit_id):
+    kayitlar = [k for k in _kayitlari_oku() if k.get("id") != kayit_id]
+    if kayitlar:
+        _kayitlari_yaz(kayitlar)
+    elif os.path.exists(BEKLENEN_YOL):
+        try:
+            os.remove(BEKLENEN_YOL)
+        except Exception:
+            pass
+
+
+def duzeltmeyi_uygula():
+    """Bekleyen ilk duzeltmeyi uygular; test gecmezse git checkout ile geri alir."""
+    kayitlar = [k for k in _kayitlari_oku() if k.get("durum") == "bekliyor"]
+    if not kayitlar:
+        return "Uygulanacak bekleyen düzeltme yok."
+    kayit = kayitlar[0]
+    yama = kayit.get("yama") or {}
+    dosya_rel = str(yama.get("dosya") or kayit.get("dosya") or "").strip()
+    eski = str(yama.get("eski") or "")
+    yeni = str(yama.get("yeni") or "")
+    if not dosya_rel or not eski or yeni == eski:
+        return (f"Düzeltme uygulanamadı: geçerli yama yok (dosya/eski/yeni eksik) — {kayit.get('ozet')}")
+    tam = dosya_rel if os.path.isabs(dosya_rel) else os.path.join(ROOT, dosya_rel)
+    try:
+        icerik = open(tam, encoding="utf-8").read()
+    except Exception as e:
+        return f"Düzeltme uygulanamadı: dosya okunamadı ({dosya_rel}: {e})"
+    if icerik.count(eski) != 1:
+        return (f"Düzeltme uygulanamadı: eski metin dosyada tam 1 kez bulunamadı "
+                f"({dosya_rel}, bulunan: {icerik.count(eski)}). Kayıt beklemeye devam ediyor.")
+    open(tam, "w", encoding="utf-8").write(icerik.replace(eski, yeni, 1))
+    # Dogrulama: py_compile + saglik kontrolu
+    _rc1, _o1 = _calistir([sys.executable, "-m", "py_compile", tam])
+    _rc2, _o2 = _calistir([sys.executable, os.path.join(HERE, "saglik_kontrol.py")], timeout=900)
+    if _rc1 != 0 or KRITIK_ESIK not in _o2:
+        try:
+            _calistir(["git", "checkout", "--", "."], timeout=300)
+        except Exception:
+            pass
+        _bekleyen_kaydi_sil(kayit["id"])
+        return "Güvenlik kilidi: Test geçemediği için değişiklik geri alındı"
+    _bekleyen_kaydi_sil(kayit["id"])
+    kisa = str(kayit.get("ozet") or "düzeltme")[:60]
+    try:
+        _calistir(["git", "add", "--", dosya_rel], timeout=120)
+        _rc, _out = _calistir(["git", "commit", "-m", f"oto-onarim: {kisa}"], timeout=300)
+        if _rc != 0 and "nothing to commit" not in _out:
+            return f"Düzeltme uygulandı ve testler geçti ancak commit başarısız: {_out[-300:]}"
+        _rc, _out = _calistir(["git", "push", "origin", "main"], timeout=600)
+        if _rc != 0:
+            return f"Düzeltme uygulandı ve testler geçti ancak push başarısız: {_out[-300:]}"
+    except Exception as e:
+        return f"Düzeltme uygulandı ve testler geçti ancak git işlemi başarısız: {e}"
+    return f"Düzeltme başarıyla canlıya alındı: {kisa} ({dosya_rel}) — py_compile ve saglik kontrolu TEMIZ."
+
+
+def _requirements_eksik():
+    """Iki requirements dosyasinda kritik paketlerin varligini kontrol eder."""
+    kritik = ["edge-tts", "requests", "pillow", "numpy", "google-api-python-client",
+              "google-auth-oauthlib", "flask"]
+    eksik = []
+    for yol in (os.path.join(ROOT, "requirements.txt"), os.path.join(HERE, "requirements.txt")):
+        try:
+            icerik = open(yol, encoding="utf-8").read().lower()
+        except Exception:
+            eksik.append(f"requirements okunamadi: {os.path.basename(os.path.dirname(yol)) or yol}")
+            continue
+        for paket in kritik:
+            if paket not in icerik:
+                eksik.append(f"{paket} yok ({os.path.relpath(yol, ROOT)})")
+    return eksik
+
+
+def sessiz_tarama_yap(manuel: bool = False):
+    """Hafif saglik taramasi; sorun varsa oneri uretir, yoksa manuelde saglik doner."""
+    sorunlar = []
+    try:
+        _rc, _out = _calistir([sys.executable, os.path.join(HERE, "saglik_kontrol.py")], timeout=900)
+        if KRITIK_ESIK not in _out:
+            sorunlar.append("saglik_kontrol SONUC: TEMIZ donmedi")
+    except Exception as e:
+        sorunlar.append(f"saglik_kontrol calistirilamadi: {e}")
+    try:
+        sys.path.insert(0, HERE)
+        import saglik_kontrol as _sk
+        _jh, _ju, _jb = _sk._json_kontrol()
+        sorunlar += [f"JSON: {h}" for h in _jh]
+    except Exception as e:
+        sorunlar.append(f"JSON kontrolu basarisiz: {e}")
+    sorunlar += _requirements_eksik()
+    try:
+        sys.path.insert(0, HERE)
+        import instagram_yoneticisi as _ig2
+        _env = _ig2.load_env()
+        for ad, gereken in (("ElevenLabs", ["ELEVENLABS_API_KEY"]),
+                            ("Gemini", ["GEMINI_API_KEY"]), ("Groq", ["GROQ_API_KEY"]),
+                            ("Cerebras", ["CEREBRAS_API_KEY"]), ("Telegram", ["TELEGRAM_BOT_TOKEN"])):
+            if not all(str(_env.get(k) or "").strip() for k in gereken):
+                sorunlar.append(f"anahtar eksik: {ad}")
+    except Exception as e:
+        sorunlar.append(f"anahtar kontrolu basarisiz: {e}")
+    if sorunlar:
+        kayit = hata_bildir_ve_oner("sessiz_tarama", "; ".join(sorunlar)[:2000])
+        if manuel:
+            return (f"Sorun tespit edildi ve onarım önerisi kaydedildi: "
+                    f"{(kayit or {}).get('ozet') or sorunlar[0]}")
+        return None
+    if manuel:
+        return "Tüm sistemler güncel ve sağlıklı (SONUC: TEMIZ)"
+    return None
+
+
+if __name__ == "__main__":
+    print(sessiz_tarama_yap(manuel=True))

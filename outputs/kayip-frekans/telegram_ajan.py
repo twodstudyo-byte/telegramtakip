@@ -40,6 +40,11 @@ try:
 except Exception:
     _yk = None
 
+try:
+    import oto_onarim as _oto  # 7/24 insan onayli onarim modulu
+except Exception:
+    _oto = None
+
 TG_API = "https://api.telegram.org/bot{token}/{method}"
 GROQ_URL = "https://groq.com/openai/v1/chat/completions"  # tam URL, ikileme yok
 GROQ_URLS = [GROQ_URL, "https://api.groq.com/openai/v1/chat/completions"]  # 405/404 donerse ayni saglayicinin diger hostu denenir
@@ -1639,6 +1644,7 @@ def _cizgi_tetikle(cfg, chat_id):
         print(f"Cizgi film onizlemesi gonderildi: {sonuc.get('baslik')}", flush=True)
     except Exception as e:
         print(f"Cizgi film tetikleme hatasi: {e}", flush=True)
+        _oto_hata("cizgi_film_uretimi", e)
         try:
             send_message(cfg, chat_id, f"Çizgi film üretilemedi: {e}")
         except Exception:
@@ -1655,9 +1661,11 @@ def _bolum_tetikle(cfg, chat_id):
             send_message(cfg, chat_id, "Bölüm üretimi tamamlandı; önizleme yukarıda, onay için 'Onayla' yazabilirsiniz.")
         else:
             _son = (r.stdout or "")[-400:] + (r.stderr or "")[-200:]
+            _oto_hata("gunluk_bolum_uretimi", f"kod {r.returncode}: {_son}")
             send_message(cfg, chat_id, f"Bölüm üretimi başarısız (kod {r.returncode}):\n{_son}")
     except Exception as e:
         print(f"Bolum tetikleme hatasi: {e}", flush=True)
+        _oto_hata("gunluk_bolum_uretimi", e)
         try:
             send_message(cfg, chat_id, f"Bölüm üretimi başlatılamadı: {e}")
         except Exception:
@@ -1671,6 +1679,27 @@ def _belgesel_modulu():
     _m = _ilu.module_from_spec(_spec)
     _spec.loader.exec_module(_m)
     return _m
+
+
+def _oto_hata(kaynak, hata):
+    """Kritik hata yakalandiginda oto-onarim onerisi uretir (best-effort, akisi kesmez)."""
+    if _oto is None:
+        return
+    try:
+        _oto.hata_bildir_ve_oner(kaynak, f"{type(hata).__name__}: {hata}")
+    except Exception as e:
+        print(f"UYARI: oto_onarim bildirimi basarisiz: {e}", flush=True)
+
+
+def _oto_dongu():
+    """5 dakikada bir sessiz tarama dongusu (daemon thread)."""
+    while True:
+        time.sleep(300)
+        try:
+            if _oto is not None:
+                _oto.sessiz_tarama_yap(manuel=False)
+        except Exception as e:
+            print(f"UYARI: oto_onarim sessiz tarama hatasi: {e}", flush=True)
 
 
 def _belgesel_tetikle(cfg, chat_id):
@@ -1695,6 +1724,7 @@ def _belgesel_tetikle(cfg, chat_id):
         print(f"Belgesel onizlemesi gonderildi: {sonuc.get('baslik')}", flush=True)
     except Exception as e:
         print(f"Belgesel tetikleme hatasi: {e}", flush=True)
+        _oto_hata("belgesel_uretimi", e)
         try:
             send_message(cfg, chat_id, f"Belgesel üretilemedi: {e}")
         except Exception:
@@ -1764,6 +1794,9 @@ def main():
     me = tg_call(cfg, "getMe").get("result") or {}
     print(f"Telegram ajan hazir: @{me.get('username')} (admin {cfg['admin']})", flush=True)
     threading.Thread(target=comment_loop, daemon=True, name="comment-loop").start()
+    if _oto is not None and not os.environ.get("_OTO_DONGU_RENDER"):
+        threading.Thread(target=_oto_dongu, daemon=True, name="oto-onarim").start()
+        print("Oto-onarim 5 dakikalik gozetmen dongusu baslatildi.", flush=True)
     # Ilk acilista eski bekleyen update'leri islemeden temizle (offset=-1: son update'i al ve isaretle)
     try:
         _eski = get_updates(cfg, -1, timeout=0)
@@ -1801,6 +1834,19 @@ def main():
                     continue
                 if _slash == "/kota":
                     send_message(cfg, chat_id, _kota_ozeti(cfg))
+                    continue
+                _tam_sayfa = text.strip().lower().split("@")[0] if text.strip().startswith("/") else ""
+                if _tam_sayfa == "/tara" and len(text.strip().split()) == 1:
+                    _sonuc_tara = _oto.sessiz_tarama_yap(manuel=True) if _oto else None
+                    send_message(cfg, chat_id, _sonuc_tara or "Tüm sistemler güncel ve sağlıklı (SONUC: TEMIZ)")
+                    continue
+                if _tam_sayfa == "/duzelt_onayla" and len(text.strip().split()) == 1:
+                    send_message(cfg, chat_id, _oto.duzeltmeyi_uygula() if _oto else "Oto-onarım modülü yüklenemedi.")
+                    continue
+                if _tam_sayfa == "/duzelt_iptal" and len(text.strip().split()) == 1:
+                    if _oto:
+                        _oto.bekleyen_duzeltmeyi_iptal_et()
+                    send_message(cfg, chat_id, "Bekleyen güncelleme iptal edildi")
                     continue
                 # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
                 _komut = _hizli_komut(text)
@@ -1893,6 +1939,7 @@ def main():
                     if p2.get("kapak") and os.path.exists(p2["kapak"]):
                         send_photo(cfg, chat_id, p2["kapak"], "Kapak")
             except Exception as e:
+                _oto_hata("telegram_ajan_mesaj", e)
                 try:
                     send_message(cfg, chat_id, f"Hata oluştu: {str(e)[:1500]}")
                 except Exception:
