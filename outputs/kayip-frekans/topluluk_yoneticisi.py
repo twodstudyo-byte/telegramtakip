@@ -422,6 +422,105 @@ def yt_cevap_gonder(svc, yorum, metin):
         return False, _yt_hata_raporla(e)
 
 
+def _tg_metin_gonder(env, metin, kapak=""):
+    token = (env.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat = (env.get("TELEGRAM_CHAT_ID") or env.get("TELEGRAM_ADMIN_ID") or "").strip()
+    if not token or not chat:
+        return False
+    try:
+        import requests as _rq
+        if kapak and os.path.exists(kapak):
+            with open(kapak, "rb") as f:
+                r = _rq.post(f"https://api.telegram.org/bot{token}/sendPhoto",
+                             data={"chat_id": chat, "caption": metin[:1000]},
+                             files={"photo": (os.path.basename(kapak), f, "image/jpeg")}, timeout=180)
+        else:
+            r = _rq.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                         json={"chat_id": chat, "text": metin[:4000]}, timeout=120)
+        r.raise_for_status()
+        return True
+    except Exception as e:
+        print(f"UYARI: Telegram gonderilemedi: {e}", flush=True)
+        return False
+
+
+def _kuyrugu_isle(env):
+    """6 saati gecmis bekleyen yayin kuyrugunu dener; basarida Telegram bildirir."""
+    try:
+        import yayin_kuyrugu as _yk2
+        sonuc = _yk2.isle_kuyruk(env, bildir_fn=lambda kapak, baslik, url: _tg_metin_gonder(
+            env, f"{baslik}\n{url}", kapak=kapak))
+        if sonuc.get("denenen"):
+            print(f"Yayin kuyrugu sonucu: {sonuc}", flush=True)
+        return sonuc
+    except Exception as e:
+        print(f"UYARI: yayin kuyrugu islenemedi: {e}", flush=True)
+        return None
+
+
+def _gunluk_ozet(env, state):
+    """21:30-21:59 TR arasinda gunde 1 kez performans ozeti gonderir (idempotent)."""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    simdi_tr = _dt.now(_tz.utc) + _td(hours=3)
+    if not (simdi_tr.hour == 21 and simdi_tr.minute >= 30):
+        return False
+    durum_yol = os.path.join(ROOT, "data", "gunluk_ozet_durumu.json")
+    try:
+        onceki = json.load(open(durum_yol, encoding="utf-8")) or {}
+    except Exception:
+        onceki = {}
+    bugun = simdi_tr.strftime("%Y-%m-%d")
+    if onceki.get("tarih") == bugun:
+        return False
+    # Once isaretle (ayni gun ikinci calismada tekrar gonderilmez)
+    try:
+        os.makedirs(os.path.dirname(durum_yol), exist_ok=True)
+        json.dump({"tarih": bugun, "denendi_at": simdi_tr.isoformat()},
+                  open(durum_yol, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    satirlar = [f"Günlük Stüdyo Özeti ({bugun} 21:30 TR)"]
+    # Instagram son medya
+    try:
+        cfg = ig.ig_config(env)
+        if not cfg.get("access_token"):
+            cfg["access_token"] = (env.get("IG_ACCESS_TOKEN") or env.get("INSTAGRAM_ACCESS_TOKEN") or "").strip()
+        if not cfg.get("ig_user_id"):
+            cfg["ig_user_id"] = (env.get("INSTAGRAM_USER_ID") or env.get("IG_USER_ID")
+                                 or env.get("INSTAGRAM_ACCOUNT_ID") or "").strip()
+        med = ig.graph_get(cfg, f"{cfg.get('ig_user_id')}/media",
+                           {"fields": "id,caption,comments_count,like_count,permalink", "limit": 1})
+        ilk = ((med.get("data") or [{}])[0])
+        satirlar.append(f"Instagram son Reels: ♥ {ilk.get('like_count', 0)} · yorum {ilk.get('comments_count', 0)}")
+        if ilk.get("permalink"):
+            satirlar.append(f"  {ilk['permalink']}")
+    except Exception as e:
+        satirlar.append(f"Instagram verisi alinamadi: {str(e)[:120]}")
+    # YouTube son video
+    try:
+        svc = _yt_servis(env)
+        if svc is None:
+            raise RuntimeError("YT servisi yok (anahtarlar eksik)")
+        ch = svc.channels().list(part="contentDetails", mine=True).execute()
+        uploads = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        pl = svc.playlistItems().list(part="snippet", playlistId=uploads, maxResults=1).execute()
+        vid = ((pl.get("items") or [{}])[0].get("snippet") or {}).get("resourceId", {}).get("videoId")
+        if vid:
+            det = svc.videos().list(part="statistics,snippet", id=vid).execute()
+            st = (((det.get("items") or [{}])[0]).get("statistics") or {})
+            satirlar.append(f"YouTube son video: izlenme {st.get('viewCount', '?')} · yorum {st.get('commentCount', '?')}")
+            satirlar.append(f"  https://www.youtube.com/watch?v={vid}")
+    except Exception as e:
+        satirlar.append(f"YouTube verisi alinamadi: {_yt_hata_raporla(e)[:160]}")
+    oylar = state.get("oylar") or {}
+    satirlar.append(f"A/B oyları: A={oylar.get('A', 0)} · B={oylar.get('B', 0)}"
+                    + (f" · kazanan: {state.get('kazanan')}" if state.get("kazanan") else ""))
+    teori = (state.get("en_begenilen_teori") or {}).get("metin")
+    if teori:
+        satirlar.append(f"Günün teorisi: {str(teori)[:160]}")
+    return _tg_metin_gonder(env, "\n".join(satirlar))
+
+
 # ---------------- ana kosu ----------------
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Coklu-platform topluluk yoneticisi")
@@ -440,6 +539,8 @@ def main(argv=None):
         print(f"En iyi teori: {(state.get('en_begenilen_teori') or {}).get('metin', '-')}")
         return 0
 
+    if args.canli and not args.dry_run:
+        _kuyrugu_isle(env)
     ig_cfg, ig_yorumlar = ig_yorumlari_topla(env)
     svc, yt_yorumlar, yt_hata = yt_yorumlari_topla(env)
     tum = ig_yorumlar + yt_yorumlar
@@ -473,6 +574,10 @@ def main(argv=None):
         state["islenen_comment_ids"] = sorted(yeni_islenen)
         ig.save_state(state, "topluluk_yenilendi")
         print(f"Kaydedildi: {len(yeni_cevaplanan)} yeni yanit, oylar={state.get('oylar')}", flush=True)
+        try:
+            _gunluk_ozet(env, state)
+        except Exception as e:
+            print(f"UYARI: gunluk ozet basarisiz: {e}", flush=True)
     else:
         print("[dry-run] hicbir kayit yazilmadi, hicbir yanit gonderilmedi.", flush=True)
     return 0

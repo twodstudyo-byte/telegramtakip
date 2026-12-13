@@ -1165,21 +1165,27 @@ def draw_frame(t):
         _spans = max(SHOT_END[shot] - SHOT_START[shot], .01)
         _us = _kamera_u(shot, t, _spans)
         _ucam = ease(_us) if _pushs else 1 - ease(_us)
+        # Dinamik konusmacı vurgusu: konusurken hafif punch-in + (asagida) isik nabzi
+        _amp_pre = 0.0
+        if active is not None and active.get("speaker") not in ("dis_ses", "narrator") and shot != 5:
+            _rel_p = t - active["start"]
+            if 0 <= _rel_p <= active["dur"]:
+                _envp = ENVS[active["i"]]
+                _amp_pre = min(1.0, float(_envp[min(int(_rel_p * FPS), len(_envp) - 1)]) * 1.25)
+        _ucam = _ucam + (1.0 - _ucam) * 0.28 * _amp_pre  # yakin plana dogru cek
         _img_s, _xform_s = _sahne_kare(shot, t, _ucam)
         cv = _sahne_grade(_img_s)
         _th = _talking_kare(shot, t, active)
         if _th is not None:
             cv = _sahne_grade(_th)
         else:
-            _amp_s = 0.0
-            if active is not None and active.get("speaker") not in ("dis_ses", "narrator") and shot != 5:
-                _rel_s = t - active["start"]
-                if 0 <= _rel_s <= active["dur"]:
-                    _envs = ENVS[active["i"]]
-                    _amp_s = min(1.0, float(_envs[min(int(_rel_s * FPS), len(_envs) - 1)]) * 1.25)
+            _amp_s = _amp_pre
             _blink_s = 0.0 if shot == 5 else _kirpma_zarfi(t)
             if _amp_s > 0.03 or _blink_s > 0.05:
                 cv = _yuz_animasyonu(cv, shot, t, _xform_s, _amp_s, _blink_s, freeze=(shot == 5))
+        if _amp_pre > 0.03:  # isik nabzi: konusma genligiyle senkron ince parlama
+            _par = 1.0 + 0.10 * _amp_pre
+            cv = cv.point(lambda v: max(0, min(255, int(v * _par))))
         cv = _gecis_uygula(cv, t, shot)
         if shot != 0:
             draw_title(cv, t)

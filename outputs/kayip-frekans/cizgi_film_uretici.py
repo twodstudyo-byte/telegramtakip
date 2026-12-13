@@ -485,7 +485,11 @@ def video_renderle_cizgi(sahneeler, segment_baslangiclar, segmentler, mix_wav, c
             seg_dur = (segment_baslangiclar[bi + 1] - seg_bas) if bi + 1 < len(segment_baslangiclar) else dur
             if sozler and seg_dur > 0:
                 si = min(len(sozler) - 1, int(seg_rel / seg_dur * len(sozler)))
-                sarki_satiri = [sozler[si]]
+                _satir_sure = seg_dur / max(len(sozler), 1)
+                _satirici = seg_rel - si * _satir_sure
+                _kelimeler = str(sozler[si]).split()
+                _wi = min(len(_kelimeler) - 1, max(0, int(_satirici / max(_satir_sure, 0.01) * max(len(_kelimeler), 1)))) if _kelimeler else 0
+                sarki_satiri = (list(sozler), si, _wi)
         kart_ = None
         altbant = None
         if seg.get("tip") != "sarki":
@@ -696,7 +700,7 @@ def _arkaplan_ciz(img, idx, t, variant):
     if variant not in (2, 4):
         rng3 = _rnd.Random(800 + idx)
         for _ in range(36):
-            fx, fy = rng3.randint(20, 1900) * u, rng3.randint(880, 1040) * u
+            fx, fy = rng3.randint(20, 1900) * u, rng3.randint(880, 1040) * u + int(6 * u * math.sin(t * 1.8 + fx * 0.04))  # sallanan cicek
             renk = rng3.choice([(255, 110, 150), (255, 200, 80), (255, 255, 255), (200, 140, 255), (120, 210, 255)])
             for k in range(5):
                 aa = k * (math.pi / 2.5)
@@ -713,6 +717,19 @@ def _arkaplan_ciz(img, idx, t, variant):
             renk = balon_renkleri[(bi + idx) % len(balon_renkleri)]
             d.ellipse([bx - 34 * u, by - 44 * u, bx + 34 * u, by + 44 * u], fill=renk, outline=_koyult(renk), width=max(2, int(5 * u)))
             d.line([(bx, by + 44 * u), (bx + int(8 * u * math.sin(t * 2 + bi)), by + 108 * u)], fill=(110, 90, 80), width=max(2, int(3 * u)))
+    # ucan renkli kelebekler (gunduz varyantlari; kanat cirpisi sin-sin)
+    if variant != 2:
+        kelebek_renkleri = [(255, 120, 180), (120, 190, 255), (255, 170, 60)]
+        for bi in range(3):
+            bx = int((300 + bi * 620 + 90 * math.sin(t * 0.7 + bi * 2.1)) * u)
+            by = int((430 + bi * 90 + 55 * math.sin(t * 1.3 + bi * 1.4)) * u)
+            renk = kelebek_renkleri[(bi + idx) % len(kelebek_renkleri)]
+            kanat = int(26 * u * (0.45 + 0.55 * abs(math.sin(t * 9 + bi))))
+            for yon in (-1, 1):
+                d.ellipse([bx + yon * kanat - (30 if yon < 0 else 0) * u if False else bx - kanat, by - 20 * u,
+                           bx, by + 22 * u] if yon < 0 else [bx, by - 20 * u, bx + kanat, by + 22 * u],
+                          fill=renk + (235,), outline=_koyult(renk), width=max(2, int(4 * u)))
+            d.ellipse([bx - 5 * u, by - 22 * u, bx + 5 * u, by + 22 * u], fill=(70, 50, 70))
     return img
 
 
@@ -956,23 +973,49 @@ def _sahne_karesi_ciz(sahne_idx, segment, t_rel, dur, t_global, agiz_amp, kart, 
             nx = int(((ni * 270 + t_global * 40) % 2000 - 40) * SS)
             ny = int((300 + 240 * math.sin(t_global * 1.4 + ni * 1.9) + (ni % 3) * 40) * SS)
             _muzik_notasi(dd, nx, ny, 1.1 * SS, renkler[ni % len(renkler)])
-    # Buyuk karaoke karti (alt-orta, kalin renkli konturlu)
+    # Buyuk karaoke karti (alt-orta): aktif kelime altin rengi + hafif buyutme ile vurgulanir
     if sarki_satiri:
         dd = ImageDraw.Draw(img, "RGBA")
-        satirlar = sarki_satiri if isinstance(sarki_satiri, list) else [sarki_satiri]
-        y0 = int(600 * SS)  # alt-orta karaoke paneli (karakterlerin altinda, buyuk puntolu)
-        dd.rounded_rectangle([int(200 * SS), y0, int(1720 * SS), y0 + int((70 + 92 * len(satirlar[:2])) * SS)],
-                             radius=int(28 * SS), fill=(38, 70, 83, 195), outline=(255, 213, 79, 255), width=max(3, int(5 * SS)))
-        for j, s in enumerate(satirlar[:2]):
-            dd.text((960 * SS, y0 + int((58 + j * 92) * SS)), str(s)[:60],
-                    fill=(255, 235, 150) if j == 0 else (220, 230, 240),
-                    font=bu._font(int(68 * SS)), anchor="mm",
-                    stroke_width=max(3, int(6 * SS)), stroke_fill=(20, 40, 60, 255))
+        if isinstance(sarki_satiri, tuple) and len(sarki_satiri) == 3:
+            satirlar, _li, _wi = list(sarki_satiri[0]), int(sarki_satiri[1]), int(sarki_satiri[2])
+        elif isinstance(sarki_satiri, list):
+            satirlar, _li, _wi = sarki_satiri, 0, 0
+        else:
+            satirlar, _li, _wi = [sarki_satiri], 0, 0
+        y0 = int(600 * SS)
+        _goster = satirlar[_li:_li + 2]
+        dd.rounded_rectangle([int(200 * SS), y0, int(1720 * SS), y0 + int((70 + 92 * len(_goster)) * SS)],
+                             radius=int(28 * SS), fill=(38, 70, 83, 200), outline=(255, 213, 79, 255), width=max(3, int(5 * SS)))
+        _aktif_satir = str(satirlar[_li]) if _li < len(satirlar) else ""
+        _kelimeler = _aktif_satir.split()
+        _fbuyuk = bu._font(int(72 * SS))
+        _fnormal = bu._font(int(62 * SS))
+        _genislikler = []
+        for _wi2, _w in enumerate(_kelimeler):
+            _f = _fbuyuk if _wi2 == _wi else _fnormal
+            _genislikler.append(dd.textlength(_w, font=_f))
+        _bosluk = dd.textlength(" ", font=_fnormal)
+        _toplam = sum(_genislikler) + _bosluk * max(0, len(_kelimeler) - 1)
+        _x = int((1920 * SS - _toplam) / 2)
+        _y = y0 + int(58 * SS)
+        for _wi2, _w in enumerate(_kelimeler):
+            _f = _fbuyuk if _wi2 == _wi else _fnormal
+            dd.text((_x, _y), _w, fill=(255, 196, 40) if _wi2 == _wi else (255, 255, 255),
+                    font=_f, anchor="lm", stroke_width=max(3, int(6 * SS)), stroke_fill=(20, 40, 60, 255))
+            _x += int(_genislikler[_wi2] + _bosluk)
+        if len(_goster) > 1:
+            dd.text((960 * SS, y0 + int(150 * SS)), str(_goster[1])[:60],
+                    fill=(220, 230, 240, 210), font=_fnormal, anchor="mm",
+                    stroke_width=max(2, int(5 * SS)), stroke_fill=(20, 40, 60, 255))
     # Egitsel kart (sayi/renk) o anki cumle/satirdan
     _em = egitim_metin
     if _em is None:
         if sarki_satiri:
-            _em = " ".join(sarki_satiri if isinstance(sarki_satiri, list) else [sarki_satiri])
+            if isinstance(sarki_satiri, tuple) and len(sarki_satiri) == 3 and sarki_satiri[0]:
+                _satirlar_em = list(sarki_satiri[0])
+                _em = str(_satirlar_em[min(int(sarki_satiri[1]), len(_satirlar_em) - 1)]) if _satirlar_em else ""
+            else:
+                _em = " ".join(str(x) for x in (sarki_satiri if isinstance(sarki_satiri, list) else [sarki_satiri]))
         else:
             _oran2 = min(1.0, max(0.0, t_rel / max(dur, 0.01)))
             _c = bu._cumleler(segment.get("metin") or "") or [""]
@@ -1184,6 +1227,13 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
             sonuc_detay["telegram_bildirimi"] = bu._telegram_bildir(
                 env, kapak, baslik, sonuc_detay["yayin"].get("url") or "")
         else:
+            if "uploadLimitExceeded" in str(sonuc_detay["yayin"]):
+                try:
+                    import yayin_kuyrugu as _kuyruk
+                    _kuyruk.sepete_ekle(mp4, baslik, aciklama, kapak,
+                                       cocuk_etiketleri[:20], tur="cizgi_film")
+                except Exception as e:
+                    print(f"UYARI: yayin kuyrugu kaydi basarisiz: {e}", flush=True)
             # Kota/hata: kapakla birlikte Telegram'a bildir (GitHub Artifacts yolu)
             sonuc_detay["telegram_bildirimi"] = _telegram_kota_bildir(
                 env, kapak, baslik, sonuc_detay["yayin"])

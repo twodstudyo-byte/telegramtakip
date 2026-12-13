@@ -1165,6 +1165,13 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
         if (sonuc_detay["yayin"] or {}).get("durum") == "yuklendi":
             sonuc_detay["telegram_bildirimi"] = _telegram_bildir(
                 env, kapak, baslik, sonuc_detay["yayin"].get("url") or "")
+        elif "uploadLimitExceeded" in str(sonuc_detay["yayin"]):
+            try:
+                import yayin_kuyrugu as _kuyruk
+                _kuyruk.sepete_ekle(mp4, baslik, aciklama, kapak,
+                                   seo.get("etiketler") or [], tur="belgesel")
+            except Exception as e:
+                print(f"UYARI: yayin kuyrugu kaydi basarisiz: {e}", flush=True)
     return sonuc_detay
 
 

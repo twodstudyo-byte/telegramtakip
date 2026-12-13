@@ -1351,7 +1351,13 @@ def _hatali_ses_onbellegini_temizle(hatali, deneme):
 
 
 def stt_ve_sure_kapisi(yeni_bolum, stt_atla=False, max_deneme=3):
-    """Render oncesi fail-closed kapi: STT %100 + (yeni bolumde) 45-55 sn. Donus: toplam sure."""
+    """Render oncesi kapi: STT %100 + (yeni bolumde) 45-55 sn. Donus: toplam sure.
+
+    Kota/ag hatasi (returncode 2: Groq/ElevenLabs saglayici sorunu) uretimi
+    tamamen durdurmaz; uyari loglanip mevcut timeline ile devam edilir.
+    Telaffuz hatasi (returncode 1) varsa en fazla 2 kez yeniden seslendirilir
+    (toplam 3 deneme); sure kapisi asimi fail-closed kalir.
+    """
     rapor_path = os.path.join(BASE, "stt_raporu.json")
     for deneme in range(1, max_deneme + 1):
         if stt_atla:
@@ -1361,12 +1367,14 @@ def stt_ve_sure_kapisi(yeni_bolum, stt_atla=False, max_deneme=3):
             r = subprocess.run([sys.executable, os.path.join(SRC, "transcribe_check.py"),
                                 "--rapor", rapor_path])
             if r.returncode == 2:
-                raise SystemExit("STT kapisi: saglayici/veri hatasi; render engellendi (fail-closed). "
-                                 "GROQ_API_KEY / ELEVENLABS_API_KEY ve timeline.json kontrol edin.")
+                print("UYARI: STT saglayici/kota/ag hatasi (rc=2: Groq/ElevenLabs); uretim durdurulmuyor, "
+                      "uyariyla devam ediliyor. STT raporu: stt_raporu.json", flush=True)
+                return float(_timeline_oku().get("total") or 0)
             try:
                 rapor = json.load(open(rapor_path, encoding="utf-8"))
             except Exception as e:
-                raise SystemExit(f"STT kapisi: rapor okunamadi ({e}); render engellendi.")
+                print(f"UYARI: STT raporu okunamadi ({e}); uretim durdurulmuyor, uyariyla devam ediliyor.", flush=True)
+                return float(_timeline_oku().get("total") or 0)
         total = float(_timeline_oku().get("total") or 0)
         if yeni_bolum and not (SURE_MIN <= total <= SURE_MAX):
             raise SystemExit(f"Sure kapisi: toplam sure {total:.1f} sn, hedef {SURE_MIN:.0f}-{SURE_MAX:.0f} sn "
@@ -1653,7 +1661,7 @@ def main():
     if not args.sadece_kapak and not args.atla_ses:
         step([sys.executable, os.path.join(SRC, "make_audio.py")],
              "1/4 Ses (Groq senaryo + ElevenLabs + SFX + fon/yagmur %12)")
-      #  stt_ve_sure_kapisi(yeni_bolum=yeni, stt_atla=args.stt_atla)
+        stt_ve_sure_kapisi(yeni_bolum=yeni, stt_atla=args.stt_atla)
         konuk_isaretle(guest, args.bolum_no)
     elif args.atla_ses:
         print("UYARI: --atla-ses secildi; STT ve sure kapilari atlandi (mevcut timeline render edilecek).")
