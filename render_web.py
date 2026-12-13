@@ -71,6 +71,61 @@ def _kapak_yenile_komutu(metin):
     return len(parcalar) == 1 and parcalar[0].split("@")[0] == "/kapak_yenile"
 
 
+BIRLESIK_WORKFLOW = "birlesik-16x9.yml"
+_GITHUB_REPO_VARSAYILAN = "twodstudyo-byte/telegramtakip"
+
+
+def _github_dispatch(workflow=None, inputs=None):
+    """GitHub Actions workflow_dispatch tetikler; (basarili, aciklama) doner.
+
+    telegram_ajan.py _github_dispatch ile birebir ayni davranis: basari
+    YALNIZCA HTTP 204'tur; aksi durumda status kodu + yanit govdesi aciklamada
+    yer alir, sessizce basari varsayilmaz.
+    """
+    import requests as _rq
+    workflow = workflow or BIRLESIK_WORKFLOW
+    token = (str(os.environ.get("GITHUB_TOKEN") or "")).strip()
+    if not token:
+        # .env (varsa) uzerinden de bak: anahtar basligi deger uretmeden komut calistirmaz.
+        try:
+            _env_yol = os.path.join(_HERE, ".env")
+            if os.path.exists(_env_yol):
+                for _satir in open(_env_yol, encoding="utf-8"):
+                    if _satir.startswith("GITHUB_TOKEN="):
+                        token = _satir.strip().split("=", 1)[1].strip().strip('"').strip("'")
+                        break
+        except Exception:
+            pass
+    if not token:
+        return False, "GITHUB_TOKEN tanimli degil; workflow tetiklenemedi."
+    repo = (str(os.environ.get("GITHUB_REPOSITORY") or "") or _GITHUB_REPO_VARSAYILAN).strip()
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches"
+    headers = {"Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": "render-web/1.0",
+               "Authorization": f"Bearer {token}"}
+    govde = {"ref": "main"}
+    if inputs:
+        govde["inputs"] = dict(inputs)
+    try:
+        r = _rq.post(url, json=govde, headers=headers, timeout=60)
+    except Exception as e:
+        return False, f"GitHub API istegi basarisiz ({type(e).__name__}: {str(e)[:250]})"
+    if r.status_code == 204:
+        return True, "HTTP 204"
+    return False, f"HTTP {r.status_code} dondu: {(r.text or '')[:300]}"
+
+
+def _birlesik_tetikle():
+    """Birlesik 16:9 hattini GitHub Actions uzerinden tetikler.
+
+    Calisma noktasi telegram_ajan.main'dir (render_web agent loop onu barindirir);
+    bu yardimci ayni dispatch akisinin render_web tarafindaki aynasidir.
+    Eski workflow adlari (gunluk-bolum/cizgi-film/haftalik-belgesel) KULLANILMAZ.
+    """
+    return _github_dispatch(BIRLESIK_WORKFLOW, inputs={"mod": "yukle", "konu": ""})
+
+
 def _oto_dongu():
     """Render arka plan gozetmeni: ilk tarama 10 sn icinde, sonra 3 dakikada bir.
 

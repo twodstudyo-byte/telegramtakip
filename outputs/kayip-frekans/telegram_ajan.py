@@ -1801,35 +1801,79 @@ def _belgesel_komutu(text):
     return _uretim_tetikleyici(text) == "birlesik"
 
 
-def _birlesik_tetikle(cfg, chat_id):
-    """Birlesik 16:9 bolum uretir ve onizlemeyi Telegram'a gonderir.
+BIRLESIK_WORKFLOW = "birlesik-16x9.yml"
+_GITHUB_REPO_VARSAYILAN = "twodstudyo-byte/telegramtakip"
 
-    /bolum, /cizgifilm ve /belgesel komutlarinin ortak calisma govdesi:
-    cizgi_film_uretici.birlesik_uret (16:9 yatay animasyon + akici dis ses +
-    karaoke anahtar kelime vurgulari + bolum sonu A/B anketi).
-    """
+
+def _github_env():
+    """GitHub dispatch icin env: os.environ oncelikli, yoksa .env (ig.load_env)."""
     try:
-        import importlib.util as _ilu
-        _p = os.path.join(BASE, "cizgi_film_uretici.py")
-        _spec = _ilu.spec_from_file_location("cizgi_film_uretici", _p)
-        _mod = _ilu.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)
-        sonuc = _mod.birlesik_uret(yukle=False)
-        if not sonuc or not sonuc.get("mp4"):
-            raise RuntimeError("Birlesik 16:9 uretimi sonucsuz kaldi")
-        send_video(cfg, chat_id, sonuc["mp4"],
-                   f"Birleşik 16:9 bölüm hazır: {sonuc.get('baslik')}\n"
-                   "Bölüm sonu anketi: A mı B mi? Yorumlara yazın!")
-        if sonuc.get("kapak") and os.path.exists(sonuc["kapak"]):
-            send_photo(cfg, chat_id, sonuc["kapak"], "Kapak onizlemesi")
-        print(f"Birlesik 16:9 onizlemesi gonderildi: {sonuc.get('baslik')}", flush=True)
+        _env = ig.load_env() if _ig_env_hatasiz() else {}
+    except Exception:
+        _env = {}
+    return _env or {}
+
+
+def _github_dispatch(workflow=None, inputs=None):
+    """GitHub Actions workflow_dispatch tetikler; (basarili, aciklama) doner.
+
+    Basari YALNIZCA HTTP 204'tur. Aksi durumda aciklama status kodu + yanit
+    govdesini icerir (ya da ag hatasi/token eksikligi); hicbir durumda
+    basariymis gibi sessiz gecilmez.
+    """
+    workflow = workflow or BIRLESIK_WORKFLOW
+    env = _github_env()
+    token = (str(os.environ.get("GITHUB_TOKEN") or env.get("GITHUB_TOKEN") or "")).strip()
+    if not token:
+        return False, "GITHUB_TOKEN tanimli degil (Render/.env ortaminda eksik); workflow tetiklenemedi."
+    repo = (str(os.environ.get("GITHUB_REPOSITORY") or env.get("GITHUB_REPOSITORY") or "")
+            or _GITHUB_REPO_VARSAYILAN).strip()
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches"
+    headers = {"Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28",
+               "User-Agent": UA,
+               "Authorization": f"Bearer {token}"}
+    govde = {"ref": "main"}
+    if inputs:
+        govde["inputs"] = dict(inputs)
+    try:
+        r = requests.post(url, json=govde, headers=headers, timeout=60)
     except Exception as e:
-        print(f"Birlesik 16:9 tetikleme hatasi: {e}", flush=True)
-        _oto_hata("birlesik_16x9_uretimi", e)
-        try:
-            send_message(cfg, chat_id, f"Birleşik 16:9 bölüm üretilemedi: {e}")
-        except Exception:
-            pass
+        return False, f"GitHub API istegi basarisiz ({type(e).__name__}: {str(e)[:250]})"
+    if r.status_code == 204:
+        return True, "HTTP 204"
+    govde_metin = ""
+    try:
+        govde_metin = (r.text or "")[:300]
+    except Exception:
+        pass
+    return False, f"HTTP {r.status_code} dondu: {govde_metin}"
+
+
+def _birlesik_tetikle(cfg, chat_id):
+    """Birlesik 16:9 uretimini GitHub Actions uzerinden tetikler.
+
+    /bolum, /cizgifilm ve /belgesel komutlarinin ortak calisma govdesi artik
+    YEREL uretim degil, GitHub workflow_dispatch'tir (.github/workflows/
+    birlesik-16x9.yml). HTTP 204 donerse basari mesaji gonderilir; donmezse
+    hata Telegram'a ACIKÇA yazilir (sessizce "baslatildi" denmez).
+    """
+    basarili, aciklama = _github_dispatch(BIRLESIK_WORKFLOW,
+                                          inputs={"mod": "yukle", "konu": ""})
+    if basarili:
+        mesaj = (f"Birleşik 16:9 bölüm üretimi GitHub Actions üzerinden başlatıldı "
+                 f"({BIRLESIK_WORKFLOW}).\nÜretim + YouTube yüklemesi bitince bildirim gelecek.")
+        print(f"Birlesik dispatch basarili ({aciklama}): {BIRLESIK_WORKFLOW}", flush=True)
+    else:
+        mesaj = (f"HATA: GitHub Actions workflow'u tetiklenemedi ({BIRLESIK_WORKFLOW}): {aciklama}\n"
+                 "Bölüm başlatılmadı; token/yetki sorununu kontrol edip tekrar deneyin.")
+        print(f"Birlesik dispatch BASARISIZ ({aciklama})", flush=True)
+        _oto_hata("birlesik_dispatch", aciklama)
+    try:
+        send_message(cfg, chat_id, mesaj)
+    except Exception as e:
+        print(f"Birlesik dispatch bildirimi gonderilemedi: {e}", flush=True)
+    return basarili
 
 
 def _cizgi_tetikle(cfg, chat_id):
@@ -2131,12 +2175,11 @@ def main():
                     continue
                 _tetik = _uretim_tetikleyici(text)
                 if _tetik == "birlesik":
-                    # /bolum, /cizgifilm ve /belgesel artik TEK birlesik 16:9 hattina yonlenir.
-                    send_message(cfg, chat_id,
-                                 "Birleşik 16:9 bölüm üretimi başlatıldı; 16:9 yatay animasyon, akıcı dış "
-                                 "ses ve bölüm sonu A/B anketiyle hazırlanacak. Bitince önizlemeyi buraya göndereceğim.")
-                    threading.Thread(target=_birlesik_tetikle, args=(cfg, chat_id),
-                                     daemon=True, name="birlesik-16x9-tetik").start()
+                    # /bolum, /cizgifilm ve /belgesel TEK birlesik 16:9 hattina yonlenir ve
+                    # GitHub Actions workflow_dispatch ile tetiklenir. Dispatch sonucu
+                    # (HTTP 204 mu?) bilinmeden "baslatildi" mesaji GONDERILMEZ;
+                    # _birlesik_tetikle basariyi da hatayi da acikca bildirir.
+                    _birlesik_tetikle(cfg, chat_id)
                     continue
                 answer = llm_turn(cfg, text)
                 if not answer or not str(answer).strip():
