@@ -561,16 +561,15 @@ def kapak_cizgi_uret(baslik, kart, cikti, env=None):
         _karakter_ciz(img, 700, 1010, 1.35, kisiler[0], 1.0, 0.55, False, 14, faz=0.0)
     if len(kisiler) >= 2:
         _karakter_ciz(img, 1240, 1010, 1.22, kisiler[1], 1.0, 0.75, False, 16, faz=1.2)
+    # Saf gorsel kapak: baslik YAZISI YOK, yalnizca sag-altta zarif kucuk rozet.
     d = ImageDraw.Draw(img, "RGBA")
-    d.rounded_rectangle([60, 48, 1860, 210], radius=36, fill=(255, 248, 220, 225),
-                        outline=(255, 140, 66, 255), width=7)
-    _yazi = _kapak_yazisi(baslik)
-    _boyut = 72
-    while _boyut > 28 and d.textlength(_yazi, font=bu._font(_boyut)) > 1728:  # %10 guvenlik marji
-        _boyut -= 4
-    d.text((960, 128), _yazi,
-           fill=(38, 70, 83, 255), font=bu._font(_boyut), anchor="mm",
-           stroke_width=3, stroke_fill=(255, 248, 220, 255))
+    _rozet = "2D STUDYO"
+    _f = bu._font(34)
+    _tw = d.textlength(_rozet, font=_f)
+    _x0, _y0 = int(1920 - _tw - 88), int(1080 - 92)
+    d.rounded_rectangle([_x0, _y0, 1920 - 32, _y0 + 60], radius=20, fill=(0, 0, 0, 145))
+    d.text(((_x0 + 1920 - 32) // 2, _y0 + 30), _rozet, fill=(255, 255, 255, 240),
+           font=_f, anchor="mm")
     os.makedirs(os.path.dirname(cikti), exist_ok=True)
     img.convert("RGB").save(cikti, quality=92)
     return cikti
@@ -704,7 +703,8 @@ def _arkaplan_ciz(img, idx, t, variant):
     if variant not in (2, 4):
         rng3 = _rnd.Random(800 + idx)
         for _ in range(36):
-            fx, fy = rng3.randint(20, 1900) * u, rng3.randint(880, 1040) * u + int(6 * u * math.sin(t * 1.8 + fx * 0.04))  # sallanan cicek
+            fx = rng3.randint(20, 1900) * u
+            fy = rng3.randint(880, 1040) * u + int(6 * u * math.sin(t * 1.8 + fx * 0.04))  # sallanan cicek
             renk = rng3.choice([(255, 110, 150), (255, 200, 80), (255, 255, 255), (200, 140, 255), (120, 210, 255)])
             for k in range(5):
                 aa = k * (math.pi / 2.5)

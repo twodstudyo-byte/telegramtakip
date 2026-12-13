@@ -607,7 +607,12 @@ def _parlaklik_kontrol(data, esik=20.0):
 
 
 def _gemini_gorsel_uret(prompt, env, seed=None):
-    """Google AI Studio ile gorsel uretir: imagen-3.0-generate-002 -> gemini-2.0-flash-exp-image-generation."""
+    """Google AI Studio: aktif gorsel modellerini kesfedip sirayla dener.
+
+    Sira: client.models.list() icindeki imagen / gemini-*-image modelleri,
+    ardindan sabit yedekler (imagen-3.0-generate-002, gemini-2.5-flash-image,
+    gemini-2.0-flash-exp-image-generation).
+    """
     key = (env.get("GEMINI_API_KEY") or "").strip()
     if not key:
         raise RuntimeError("GEMINI_API_KEY yok")
@@ -617,37 +622,133 @@ def _gemini_gorsel_uret(prompt, env, seed=None):
         client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=60_000))
     except Exception:
         client = genai.Client(api_key=key)
-    son_hata = None
-    # 1) Imagen
+    adaylar = []
     try:
-        cfg_kw = {"number_of_images": 1, "aspect_ratio": "16:9"}
-        if seed is not None:
-            cfg_kw["seed"] = int(seed)
-        resp = client.models.generate_images(
-            model="imagen-3.0-generate-002", prompt=prompt,
-            config=types.GenerateImagesConfig(**cfg_kw))
-        imgeler = getattr(resp, "generated_images", None) or getattr(resp, "images", None) or []
-        for im in imgeler:
-            b = getattr(im, "image_bytes", None) or getattr(getattr(im, "image", None), "image_bytes", None)
-            if b:
-                return bytes(b)
-        raise RuntimeError("Imagen yaniti bos dondu")
+        for m in client.models.list():
+            ad = str(getattr(m, "name", "") or "").replace("models/", "")
+            ln = ad.lower()
+            if ad and ("imagen" in ln or "image" in ln):
+                adaylar.append(ad)
     except Exception as e:
-        son_hata = e
-        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
-            raise
-    # 2) Gemini flash image-generation
-    resp = client.models.generate_content(
-        model="gemini-2.0-flash-exp-image-generation", contents=prompt,
-        config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]))
-    for cand in (getattr(resp, "candidates", None) or []):
-        parcalar = getattr(getattr(cand, "content", None), "parts", None) or []
-        for parca in parcalar:
-            inline = getattr(parca, "inline_data", None)
-            b = getattr(inline, "data", None) if inline is not None else None
-            if b:
-                return bytes(b)
+        print(f"  [gorsel] Gemini model listesi alinamadi ({e}); sabit modeller deneniyor.", flush=True)
+
+    def _sira(n):
+        ln = n.lower()
+        if "imagen" in ln:
+            return (0, ln)
+        if "gemini-2.5-flash-image" in ln:
+            return (1, ln)
+        if "gemini-2.0-flash" in ln and "image" in ln:
+            return (2, ln)
+        if "gemini" in ln and "image" in ln:
+            return (3, ln)
+        return (4, ln)
+
+    adaylar = sorted(set(adaylar), key=_sira)
+    for sabit in ("imagen-3.0-generate-002", "gemini-2.5-flash-image",
+                  "gemini-2.0-flash-exp-image-generation"):
+        if sabit not in adaylar:
+            adaylar.append(sabit)
+    son_hata = None
+    for model in adaylar[:5]:
+        try:
+            if "imagen" in model.lower():
+                cfg_kw = {"number_of_images": 1, "aspect_ratio": "16:9"}
+                if seed is not None:
+                    cfg_kw["seed"] = int(seed)
+                resp = client.models.generate_images(
+                    model=model, prompt=prompt,
+                    config=types.GenerateImagesConfig(**cfg_kw))
+                imgeler = getattr(resp, "generated_images", None) or getattr(resp, "images", None) or []
+                for im in imgeler:
+                    bb = getattr(im, "image_bytes", None) or getattr(getattr(im, "image", None), "image_bytes", None)
+                    if bb:
+                        return bytes(bb)
+                raise RuntimeError("Imagen yaniti bos dondu")
+            resp = client.models.generate_content(
+                model=model, contents=prompt,
+                config=types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"]))
+            for cand in (getattr(resp, "candidates", None) or []):
+                parcalar = getattr(getattr(cand, "content", None), "parts", None) or []
+                for parca in parcalar:
+                    inline = getattr(parca, "inline_data", None)
+                    bb = getattr(inline, "data", None) if inline is not None else None
+                    if bb:
+                        return bytes(bb)
+            raise RuntimeError(f"{model} gorsel donmedi")
+        except Exception as e:
+            son_hata = e
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                raise
+            print(f"  [gorsel] Gemini model {model} atlandi: {str(e)[:160]}", flush=True)
+            continue
     raise RuntimeError(f"Gemini gorsel modelleri basarisiz: {son_hata}")
+
+
+def _pollinations_flux(prompt, seed=None, env=None):
+    """Pollinations flux ucu: https://pollinations.ai/<prompt>?model=flux (1280x720+)."""
+    import urllib.parse as _up
+    import requests as _rq
+    enc = _up.quote(str(prompt), safe="")
+    url = f"https://pollinations.ai/{enc}?model=flux&width=1920&height=1080&nologo=true"
+    if seed is not None:
+        url += f"&seed={int(seed)}"
+    hdrs = {"User-Agent": "Mozilla/5.0 bolum1-studio/1.0"}
+    _anahtarlar = str((env or {}).get("POLLINATIONS_API_KEY") or "").split(",")
+    _anahtar = _anahtarlar[0].strip() if _anahtarlar else ""
+    if _anahtar:
+        hdrs["Authorization"] = f"Bearer {_anahtar}"
+    r = _rq.get(url, headers=hdrs, timeout=300)
+    r.raise_for_status()
+    if len(r.content) < 8000:
+        raise RuntimeError(f"Pollinations flux cok kucuk yanit ({len(r.content)} bayt)")
+    return r.content
+
+
+def _videodan_kapak_karesi(video_yolu, cikti):
+    """Videonun en parlak/renkli karesini secer; kontrast +%15, doygunluk +%20 uygular."""
+    import subprocess as _sp
+    import numpy as _np
+    from PIL import Image as _PI, ImageEnhance as _PE
+    if not video_yolu or not os.path.exists(str(video_yolu)):
+        return None
+    _ff = _ffmpeg()
+    try:
+        _pr = _sp.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                       "-of", "default=noprint_wrappers=1:nokey=1", str(video_yolu)],
+                      capture_output=True, text=True, timeout=60)
+        _sure = float((_pr.stdout or "0").strip().splitlines()[0])
+    except Exception:
+        _sure = 0.0
+    if _sure <= 0:
+        return None
+    en_iyi, en_skor = None, -1.0
+    for oran in (0.12, 0.25, 0.4, 0.55, 0.7, 0.85):
+        _tmp = cikti + f".kare{int(oran * 100)}.jpg"
+        try:
+            _sp.run([_ff, "-y", "-v", "error", "-ss", str(_sure * oran), "-i", str(video_yolu),
+                     "-frames:v", "1", "-vf", "scale=1280:720", _tmp], check=True, timeout=180)
+            im = _PI.open(_tmp).convert("RGB")
+            gri = _np.asarray(im.convert("L"), dtype=_np.float32)
+            hsv = _np.asarray(im.convert("HSV"), dtype=_np.float32)
+            skor = float(gri.mean()) + float(hsv[:, :, 1].mean()) * 0.6
+            if skor > en_skor:
+                en_skor, en_iyi = skor, _tmp
+            else:
+                try:
+                    os.remove(_tmp)
+                except Exception:
+                    pass
+        except Exception:
+            continue
+    if not en_iyi:
+        return None
+    im = _PI.open(en_iyi).convert("RGB")
+    im = _PE.Contrast(im).enhance(1.15)
+    im = _PE.Color(im).enhance(1.20)
+    os.makedirs(os.path.dirname(cikti), exist_ok=True)
+    im.save(cikti, quality=92)
+    return cikti
 
 
 def _zengin_gradyan_fallback(prompt, cikti, seed=None):
@@ -715,8 +816,12 @@ def gorsel_uret(prompt, cikti, env, seed=None, force=False):
     elif _GEMINI_429["var"]:
         print("  [gorsel] Gemini 429 kilidi aktif; Pollinations'a geciliyor.", flush=True)
     try:
-        import gemini_bg as gb
-        data, _src = gb.gen_pollinations(prompt, width=1920, height=1080, seed=seed)
+        try:
+            data = _pollinations_flux(prompt, seed=seed, env=env)
+        except Exception as e_flux:
+            print(f"  [gorsel] Pollinations flux basarisiz ({e_flux}); gen alt alan deneniyor.", flush=True)
+            import gemini_bg as gb
+            data, _src = gb.gen_pollinations(prompt, width=1920, height=1080, seed=seed)
         _parlaklik_kontrol(data)
         return _gorseli_kaydet(data, cikti)
     except Exception as e:
@@ -791,39 +896,50 @@ def _kapak_satirlari(baslik, max_genislik=1024):
     return satirlar[:4], 36, int(genislik)
 
 
-def kapak_uret(baslik, prompt, cikti, env):
-    """AI kapak: konunun metaforu 1920x1080 uretilir, uzerine max 3 kelimelik baslik basilir."""
+def kapak_uret(baslik, prompt, cikti, env, video_yolu=None):
+    """Saf gorsel odakli kapak: baslik YAZISI YOK; EN FAZLA sag-altta kucuk "2D STUDYO" rozeti.
+
+    Zincir: Google AI Studio (kesif) -> Pollinations flux -> videodan en parlak kare
+    -> zengin gradyan. Son kapak parlakligi 25'in altindaysa acilir; asla siyah kalmaz.
+    """
     ham = cikti + ".ham.jpg"
     metafor_prompt = (
         f"Extreme cinematic hero image visualizing the central visual metaphor of a documentary "
         f"titled '{baslik}'. One dramatic focal subject, high-contrast cinematic lighting, "
         "deep shadows, glowing rim light, photorealistic, awe and curiosity mood, "
-        "wide 16:9 composition with empty dark space on the left third for a title, no text, no letters")
-    gorsel_uret(metafor_prompt, ham, env, seed=777, force=True)
-    from PIL import Image, ImageDraw, ImageFilter
+        "wide 16:9 full-bleed composition, no text, no letters, no typography")
+    _ham_ok = False
+    try:
+        gorsel_uret(metafor_prompt, ham, env, seed=777, force=True)
+        _ham_ok = _parlaklik_olce(open(ham, "rb").read()) >= 25.0
+    except Exception as e:
+        print(f"  [kapak] AI/Pollinations basarisiz ({e}); video karesi deneniyor.", flush=True)
+    if not _ham_ok and video_yolu:
+        try:
+            if _videodan_kapak_karesi(video_yolu, ham):
+                _ham_ok = _parlaklik_olce(open(ham, "rb").read()) >= 25.0
+        except Exception as e:
+            print(f"  [kapak] video karesi basarisiz ({e}); gradyan fallback.", flush=True)
+    if not _ham_ok:
+        _zengin_gradyan_fallback(metafor_prompt, ham, seed=777)
+    from PIL import Image, ImageDraw, ImageEnhance
     img = Image.open(ham).convert("RGB").resize((1280, 720), Image.LANCZOS)
-    karanlik = Image.new("RGB", (1280, 720), (0, 0, 0))
-    img = Image.blend(img, karanlik, 0.30)
-    d = ImageDraw.Draw(img)
-    # sol koyu degrade panel (baslik alani)
-    for x in range(0, 760):
-        oran = 1 - x / 760
-        d.line([(x, 0), (x, 720)], fill=tuple(int(6 * oran) for _ in range(3)))
-    satirlar, boyut, blok_w = _kapak_satirlari(baslik, max_genislik=1024)
-    f = _font(boyut)
-    satir_h = int(boyut * 1.25)
-    blok_h = satir_h * len(satirlar)
-    y0 = max(60, 300 - blok_h // 2)
-    x0 = max(100, (1280 - blok_w) // 2 - 34)
-    x1 = min(1180, x0 + blok_w + 68)
-    d.rounded_rectangle([x0, y0 - 22, x1, y0 + blok_h + 22], radius=22, fill=(0, 0, 0, 150))
-    y = y0
-    for s in satirlar[:3]:
-        d.text((640, y), s, fill=(255, 255, 255), font=f, anchor="ma",
-               stroke_width=8, stroke_fill=(0, 0, 0))
-        y += satir_h
+    # Hafif kontrast/doygunluk dokunusu (saf gorsel, yazi yok)
+    img = ImageEnhance.Contrast(img).enhance(1.08)
+    img = ImageEnhance.Color(img).enhance(1.12)
+    d = ImageDraw.Draw(img, "RGBA")
+    # Zarif kucuk rozet (sag alt)
+    _rozet = "2D STUDYO"
+    _f = _font(30)
+    _tw = d.textlength(_rozet, font=_f)
+    _x0, _y0 = 1280 - int(_tw) - 64, 720 - 78
+    d.rounded_rectangle([_x0, _y0, 1280 - 24, _y0 + 48], radius=16, fill=(0, 0, 0, 150))
+    d.text(((1280 - 24 + _x0) // 2, _y0 + 24), _rozet, fill=(255, 255, 255, 235),
+           font=_f, anchor="mm")
+    os.makedirs(os.path.dirname(cikti), exist_ok=True)
     img.save(cikti, quality=92)
     return cikti
+
 
 
 # ---------------- kurgu ----------------
@@ -1285,14 +1401,13 @@ def belgesel_uret(konu=None, aci="", kategori="", yukle=False, dry_run=False, en
         b2 = bs + (be - bs) * (k + 1) / adet
         sahneeler.append((yol, round(a, 3), round(min(b2, toplam_sn), 3), bi))
         sayac[bi] = k + 1
-    # Kapak
-    kapak = os.path.join(klasor, "kapak_16x9.jpg")
-    kapak_uret(baslik, promptlar[0]["prompt"] + ", dramatic hero image, high contrast",
-               kapak, env)
-    # Video
+    # Once video render edilir; kapak sonrasi (gerekirse videonun en parlak karesinden) uretilir.
     mp4 = os.path.join(klasor, "belgesel.mp4")
     bolum_basliklari = [b.get("baslik") or "" for b in senaryo.get("bolumler") or []]
     video_renderle(sahneeler, baslangiclar, bolum_basliklari, mix_wav, mp4)
+    kapak = os.path.join(klasor, "kapak_16x9.jpg")
+    kapak_uret(baslik, promptlar[0]["prompt"] + ", dramatic hero image, high contrast",
+               kapak, env, video_yolu=mp4)
     seo = seo_paketi_uret(baslik, konu, bolum_basliklari, env)
     aciklama = aciklama_kur(baslik, konu, bolum_basliklari, baslangiclar, seo=seo)
     sonuc_detay = {**plan, "mp4": mp4, "kapak": kapak, "aciklama": aciklama,
