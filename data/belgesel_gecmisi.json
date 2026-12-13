@@ -1,6 +1,7 @@
 {
   "islenen_konular": [
-    "Uyku ve Rüyaların Gizemi"
+    "Uyku ve Rüyaların Gizemi",
+    "Ortak Rüyalar ve Psikolojik Gizemler"
   ],
   "kayitlar": [
     {
@@ -8,7 +9,13 @@
       "baslik": "Uykunun ve Rüyaların Gizemi: Zihnin Karanlık Koridorları",
       "kategori": "bilim",
       "secim_at": "2026-12-12T15:27:25"
+    },
+    {
+      "konu": "Ortak Rüyalar ve Psikolojik Gizemler",
+      "baslik": "Ortak Rüyalar ve Psikolojik Gizemler: Zihnimizin Paylaşılan Odaları",
+      "kategori": "bilim",
+      "secim_at": "2026-12-13T16:28:36"
     }
   ],
-  "updated_at": "2026-12-12T15:27:25"
+  "updated_at": "2026-12-13T16:28:36"
 }
