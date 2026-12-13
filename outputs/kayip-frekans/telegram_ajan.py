@@ -1589,10 +1589,79 @@ def _ig_env_hatasiz():
         return False
 
 
+URETIM_TETIKLEYICILERI = {
+    "/belgesel": "belgesel", "belgesel üret": "belgesel",
+    "/cizgifilm": "cizgi", "çizgi film üret": "cizgi",
+    "/bolum": "bolum", "bölüm üret": "bolum",
+}
+
+
+def _uretim_tetikleyici(text):
+    """Manuel uretim tetikleyicisi YALNIZCA tam komut eslesmesinde kabul edilir.
+
+    Mesajda rastgele "belgesel/cizgi film/bolum" gecmesi uretim BASLATMAZ;
+    onlar normal sohbet/ajan gorevi olarak islenir. Slash komutlarinda
+    @botname eki dusurulur; metin komutlari tam eslesme ister.
+    """
+    t = str(text or "").replace("İ", "i").replace("I", "ı").lower()
+    t = re.sub(r"\s+", " ", t).strip()
+    if not t:
+        return None
+    if t.startswith("/"):
+        parcalar = t.split()
+        ilk = parcalar[0].split("@")[0]
+        if len(parcalar) == 1 and ilk in URETIM_TETIKLEYICILERI:
+            return URETIM_TETIKLEYICILERI[ilk]
+        return None
+    return URETIM_TETIKLEYICILERI.get(t)
+
+
 def _belgesel_komutu(text):
-    """'Belgesel üret' / 'Türkiye trend belgeseli hazırla' gibi manuel tetikleme."""
-    t = _tr_norm(text)
-    return "belgesel" in t and any(k in t for k in ("uret", "hazirla", "yap", "baslat"))
+    """Geriye uyumluluk: yalnizca kesin belgesel tetikleyicisi."""
+    return _uretim_tetikleyici(text) == "belgesel"
+
+
+def _cizgi_tetikle(cfg, chat_id):
+    """Cizgi film uretir ve onizlemeyi Telegram'a gonderir (yukleme onay akisindan ayri)."""
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(BASE, "cizgi_film_uretici.py")
+        _spec = _ilu.spec_from_file_location("cizgi_film_uretici", _p)
+        _mod = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_mod)
+        sonuc = _mod.cizgi_film_uret(yukle=False)
+        if not sonuc or not sonuc.get("mp4"):
+            raise RuntimeError("Cizgi film uretimi sonucsuz kaldi")
+        send_video(cfg, chat_id, sonuc["mp4"],
+                   f"Çizgi film hazır: {sonuc.get('baslik')}\nNasıl buldunuz?")
+        if sonuc.get("kapak") and os.path.exists(sonuc["kapak"]):
+            send_photo(cfg, chat_id, sonuc["kapak"], "Kapak onizlemesi")
+        print(f"Cizgi film onizlemesi gonderildi: {sonuc.get('baslik')}", flush=True)
+    except Exception as e:
+        print(f"Cizgi film tetikleme hatasi: {e}", flush=True)
+        try:
+            send_message(cfg, chat_id, f"Çizgi film üretilemedi: {e}")
+        except Exception:
+            pass
+
+
+def _bolum_tetikle(cfg, chat_id):
+    """Seri bolum uretimini auto_producer ile baslatir (onizleme producer tarafindan gonderilir)."""
+    try:
+        _cmd = [sys.executable, os.path.join(BASE, "auto_producer.py"), "--telegram-onay"]
+        print("Bolum uretimi baslatiliyor:", " ".join(_cmd), flush=True)
+        r = subprocess.run(_cmd, cwd=BASE, capture_output=True, text=True, timeout=3600)
+        if r.returncode == 0:
+            send_message(cfg, chat_id, "Bölüm üretimi tamamlandı; önizleme yukarıda, onay için 'Onayla' yazabilirsiniz.")
+        else:
+            _son = (r.stdout or "")[-400:] + (r.stderr or "")[-200:]
+            send_message(cfg, chat_id, f"Bölüm üretimi başarısız (kod {r.returncode}):\n{_son}")
+    except Exception as e:
+        print(f"Bolum tetikleme hatasi: {e}", flush=True)
+        try:
+            send_message(cfg, chat_id, f"Bölüm üretimi başlatılamadı: {e}")
+        except Exception:
+            pass
 
 
 def _belgesel_modulu():
@@ -1795,11 +1864,24 @@ def main():
                     send_message(cfg, chat_id,
                                  "Tabii, neyi değiştireyim? Düzeltme notunu yaz, bekleyen video dursun, hemen düzenleyeyim.")
                     continue
-                if _belgesel_komutu(text):
+                _tetik = _uretim_tetikleyici(text)
+                if _tetik == "belgesel":
                     send_message(cfg, chat_id,
                                  "Belgesel üretimi başlatıldı; trend konusu secilip 16:9 uzun format uretilecek. Bitince onizlemeyi buraya gonderecegim.")
                     threading.Thread(target=_belgesel_tetikle, args=(cfg, chat_id),
                                      daemon=True, name="belgesel-tetik").start()
+                    continue
+                if _tetik == "cizgi":
+                    send_message(cfg, chat_id,
+                                 "Çizgi film üretimi başlatıldı; karakterler ve müzikle 16:9 masal hazırlanıyor. Bitince önizlemeyi buraya göndereceğim.")
+                    threading.Thread(target=_cizgi_tetikle, args=(cfg, chat_id),
+                                     daemon=True, name="cizgi-tetik").start()
+                    continue
+                if _tetik == "bolum":
+                    send_message(cfg, chat_id,
+                                 "Bölüm üretimi başlatıldı; yeni bölüm üretilip önizlemesi buraya gönderilecek.")
+                    threading.Thread(target=_bolum_tetikle, args=(cfg, chat_id),
+                                     daemon=True, name="bolum-tetik").start()
                     continue
                 answer = llm_turn(cfg, text)
                 send_message(cfg, chat_id, answer)

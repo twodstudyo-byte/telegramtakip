@@ -19,6 +19,33 @@ sys.path.insert(0, _AKTIF_DIZI)
 KESIN_ONAY_KELIMELERI = ("onayla", "yayınla", "yayinla", "/onayla", "/yayinla")
 
 
+URETIM_TETIKLEYICILERI = {
+    "/belgesel": "belgesel", "belgesel üret": "belgesel",
+    "/cizgifilm": "cizgi", "çizgi film üret": "cizgi",
+    "/bolum": "bolum", "bölüm üret": "bolum",
+}
+
+
+def _uretim_tetikleyici(metin):
+    """Uretim tetikleyicisi yalnizca TAM komut eslesmesinde kabul edilir.
+
+    Mesajda rastgele 'belgesel/cizgi film/bolum' gecmesi uretim baslatmaz;
+    telegram_ajan.py ile birebir ayni kural uygulanir.
+    """
+    import re as _re_tetik
+    t = str(metin or "").replace("İ", "i").replace("I", "ı").lower()
+    t = _re_tetik.sub(r"\s+", " ", t).strip()
+    if not t:
+        return None
+    if t.startswith("/"):
+        parcalar = t.split()
+        ilk = parcalar[0].split("@")[0]
+        if len(parcalar) == 1 and ilk in URETIM_TETIKLEYICILERI:
+            return URETIM_TETIKLEYICILERI[ilk]
+        return None
+    return URETIM_TETIKLEYICILERI.get(t)
+
+
 def _kesin_onay(metin):
     """Video onay filtresi: mesajin TAMAMI (strip().lower()) kesin onay kelimesiyse True.
 
