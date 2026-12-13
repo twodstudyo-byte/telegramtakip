@@ -1165,14 +1165,18 @@ def _cerebras_models(key):
     return out
 
 
-def _tool_sonuc_ozetle(metin):
+def _tool_sonuc_ozetle(metin, dosya_adi=None):
     """Arac ciktisini (JSON/ham metin) 2-3 cumlelik akici Turkce ozete cevirir.
 
     Ham JSON listesi/sözlüğü kullanıcıya ASLA aynen gösterilmez.
+    .md/.py dosya okumalarinda icerik hic basilmaz; yalnizca kisa ara cikti doner:
+    "Dosya okundu (<dosya_adi>), işleme devam ediliyor..."
     """
     s = str(metin or "").strip()
     if not s:
         return "Sonuç boş döndü."
+    if dosya_adi and str(dosya_adi).lower().endswith((".md", ".py")):
+        return f"Dosya okundu ({os.path.basename(str(dosya_adi))}), işleme devam ediliyor..."
     try:
         veri = json.loads(s)
     except Exception:
@@ -1215,6 +1219,11 @@ def _tool_sonuc_ozetle(metin):
         if onemli:
             return " ".join(f"{x}." if not str(x).endswith(".") else str(x) for x in onemli[:3])[:900]
         return f"Dosyada {len(veri)} alan var; başlıca alanlar: {', '.join(list(veri)[:6])}."
+    # Uzun kod/markdown dokumu ise icerigi basma; kisa ara ozeti don (sonraki adima gecilir).
+    if len(s) > 450 and (s.startswith("#") or s.startswith("import ")
+                         or s.startswith("from ") or s.startswith("def ")
+                         or "\nimport " in s[:300] or "\ndef " in s[:300]):
+        return "Dosya okundu, işleme devam ediliyor..."
     temiz = " ".join(s.split())
     if len(temiz) <= 450:
         return temiz
@@ -1224,8 +1233,12 @@ def _tool_sonuc_ozetle(metin):
 
 
 def _yaniti_temizle(metin):
-    """Saglayici yaniti ham JSON ise Turkce ozete cevirir; degilse oldugu gibi birakir."""
+    """Saglayici yaniti ham JSON/kod dokumu ise Turkce ozete cevirir; degilse oldugu gibi birakir."""
     s = str(metin or "").strip()
+    if len(s) > 450 and (s.startswith("#") or s.startswith("import ")
+                         or s.startswith("from ") or s.startswith("def ")
+                         or "\nimport " in s[:300] or "\ndef " in s[:300]):
+        return _tool_sonuc_ozetle(s)
     if s.startswith("{") or s.startswith("["):
         try:
             json.loads(s)
@@ -1251,7 +1264,8 @@ def _tool_calistir(name, args, _seen, _dup):
     if _anahtar in _seen:
         _dup[_anahtar] = _dup.get(_anahtar, 0) + 1
         if _dup[_anahtar] >= 2:
-            return (_tool_sonuc_ozetle(_seen[_anahtar]), True)
+            return (_tool_sonuc_ozetle(_seen[_anahtar],
+                                         dosya_adi=(args or {}).get("path") if name == "dosya_oku" else None), True)
         return _seen[_anahtar], False
     try:
         _sonuc = TOOL_EXEC[name](args or {})
