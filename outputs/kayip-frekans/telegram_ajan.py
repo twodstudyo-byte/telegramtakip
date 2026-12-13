@@ -35,6 +35,11 @@ PROJECT_ROOT = os.path.abspath(os.path.join(BASE, "..", ".."))
 STATE_PATH = os.path.join(BASE, "telegram_durum.json")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/126.0 Safari/537.36")
+try:
+    import yayin_kilidi as _yk  # bildirim devre kesicisi + guncel son bolum
+except Exception:
+    _yk = None
+
 TG_API = "https://api.telegram.org/bot{token}/{method}"
 GROQ_URL = "https://groq.com/openai/v1/chat/completions"  # tam URL, ikileme yok
 GROQ_URLS = [GROQ_URL, "https://api.groq.com/openai/v1/chat/completions"]  # 405/404 donerse ayni saglayicinin diger hostu denenir
@@ -146,6 +151,23 @@ def tg_call(cfg, method, data=None, files=None, timeout=120):
 def send_message(cfg, chat_id, text):
     text = (text or "")[:4000]
     return tg_call(cfg, "sendMessage", {"chat_id": chat_id, "text": text})
+
+
+def _oto_bildir(cfg, chat_id, text):
+    """Otomatik bildirimler icin devre kesicili gonderim (ayni mesaj 60 dk icinde tekrar gitmez)."""
+    if _yk is not None:
+        try:
+            if not _yk.devre_kesici().dene_ve_kaydet(text):
+                print(f"Bildirim devre kesicisi: tekrar engellendi -> {str(text)[:80]!r}", flush=True)
+                return False
+        except Exception:
+            pass
+    try:
+        send_message(cfg, chat_id, text)
+        return True
+    except Exception as e:
+        print(f"Bildirim gonderilemedi: {e}", flush=True)
+        return False
 
 
 def send_video(cfg, chat_id, path, caption=""):
@@ -675,6 +697,12 @@ def _yayin_kilidi_kontrol(pend, state=None):
                     pass
     except Exception:
         pass
+    # GitHub'daki en guncel hikaye degeriyle de karsilastir (yerel kopya bayat olabilir)
+    try:
+        if _yk is not None:
+            _son = max(_son, int(_yk.guncel_son_yayinlanan() or 0))
+    except Exception:
+        pass
     try:
         _sy = (state or {}).get("son_yayin") or {}
         if str(_sy.get("durum") or "") == "yayinlandi" and _sy.get("bolum_no") is not None:
@@ -687,6 +715,27 @@ def _yayin_kilidi_kontrol(pend, state=None):
     return False, "", _son
 
 
+def _pending_atomik_tuket(state, pend):
+    """Islem oncesi atomik sifirlama: pending bellekten silinir, bos durum diske+GitHub'a yazilir.
+
+    Boylece yayin sirasinda hata ciksa veya surec restart olsa bile ayni kayit
+    bir daha okunup tekrar yayinlanamaz. Tuketilmis (cozulmus) pend snapshot'i doner.
+    """
+    try:
+        _son = int(_son_yayinlanan_bolum_sayisi() or 0)
+    except Exception:
+        _son = 0
+    _bos = {"durum": "bos", "son_yayinlanan_bolum": _son or 1}
+    if isinstance(state, dict):
+        state.pop("pending", None)
+    try:
+        save_pending(dict(_bos))
+    except Exception as e:
+        print(f"UYARI: atomik tuketimde bos kayit yazilamadi: {e}", flush=True)
+    print("Atomik tuketim: pending sifirlandi (disk+GitHub bos durumu yazildi).", flush=True)
+    return pend
+
+
 def publish_pending(cfg):
     state = load_pending()
     pend = state.get("pending")
@@ -694,6 +743,8 @@ def publish_pending(cfg):
         return None, "Bekleyen video yok."
     # JSON'daki ham /home/runner/work/... yollari asla dogrudan kullanilmaz:
     pend = _pend_yollarini_coz(pend)
+    # Atomik tuketim: yayin baslamadan once kaydi bellek+disk+GitHub'da sifirla.
+    pend = _pending_atomik_tuket(state, pend)
     # Bolum/dosya uyumu: pending bolumuyle dosya adi bolumu uyusmazsa yukleme.
     try:
         _ep_pend = int(pend.get("bolum_no") or pend.get("bolum_id") or 0)
@@ -710,7 +761,7 @@ def publish_pending(cfg):
         save_pending(state)
         try:
             if cfg.get("token") and cfg.get("admin"):
-                send_message(cfg, cfg["admin"], _uyumsuz)
+                _oto_bildir(cfg, cfg["admin"], _uyumsuz)
         except Exception:
             pass
         return None, _uyumsuz
@@ -725,7 +776,7 @@ def publish_pending(cfg):
         save_pending(state)  # uzak kayit da temizlenir; restart'ta tekrar denemez
         try:
             if cfg.get("token") and cfg.get("admin"):
-                send_message(cfg, cfg["admin"], _kilit_mesaj)
+                _oto_bildir(cfg, cfg["admin"], _kilit_mesaj)
         except Exception:
             pass
         return None, _kilit_mesaj
@@ -803,11 +854,11 @@ def publish_pending(cfg):
         if cfg.get("token") and cfg.get("admin"):
             _ig_satir = (f"hata ({_ig_hata[:120]})" if _ig_hata else
                          (f"✓ {permalink}" if permalink else (f"✓ {mid}" if mid else "atlandı (kuru çalışma)")))
-            send_message(cfg, cfg["admin"],
-                         "Yayın özeti:\n"
-                         f"• Instagram: {_ig_satir}\n"
-                         f"• {_yayin_ozeti_satiri('YouTube Shorts', coklu.get('youtube'))}\n"
-                         f"• {_yayin_ozeti_satiri('TikTok', coklu.get('tiktok'))}")
+            _oto_bildir(cfg, cfg["admin"],
+                        "Yayın özeti:\n"
+                        f"• Instagram: {_ig_satir}\n"
+                        f"• {_yayin_ozeti_satiri('YouTube Shorts', coklu.get('youtube'))}\n"
+                        f"• {_yayin_ozeti_satiri('TikTok', coklu.get('tiktok'))}")
     except Exception:
         pass
     return mid, permalink
@@ -862,6 +913,12 @@ def check_pending_expiry(cfg):
         if state.get("durum") != "bos" or state.get("son_yayinlanan_bolum") is None:
             _onayi_bosalt()
         return
+    # Sessiz kilit temizligi: bolum artik yayinlanmissa kullaniciya HIC mesaj atmadan sil.
+    _kilitli_sessiz, _kilit_mesaj_sessiz, _son_sessiz = _yayin_kilidi_kontrol(pend, state)
+    if _kilitli_sessiz:
+        print(f"Sessiz kilit temizligi: {_kilit_mesaj_sessiz}", flush=True)
+        _onayi_bosalt(son=_son_sessiz)
+        return
     try:
         exp = datetime.fromisoformat(pend["expires_at"])
     except Exception:
@@ -883,8 +940,8 @@ def check_pending_expiry(cfg):
                              and "Bekleyen video yok" not in _link))
     if _gecerli:
         try:
-            send_message(cfg, cfg["admin"],
-                         f"2 saat doldu, videoyu otomatik yayınladım.\n{_link or mid}")
+            _oto_bildir(cfg, cfg["admin"],
+                        f"2 saat doldu, videoyu otomatik yayınladım.\n{_link or mid}")
         except Exception:
             pass
     # Gecersiz/kilitli/kuru durumda "None" linkli mesaj ASLA gonderilmez.
@@ -1523,11 +1580,11 @@ def _belgesel_onayla(cfg, chat_id, doc):
                             "video_id": sonuc.get("video_id"),
                             "yayin_at": datetime.now().isoformat(timespec="seconds")}
         save_pending(_st)
-        send_message(cfg, chat_id, f"Belgesel yayınlandı.\n{sonuc.get('url') or sonuc.get('video_id')}")
+        _oto_bildir(cfg, chat_id, f"Belgesel yayınlandı.\n{sonuc.get('url') or sonuc.get('video_id')}")
     else:
-        send_message(cfg, chat_id,
-                     f"Belgesel yayınlanamadı ({(sonuc or {}).get('durum')}: "
-                     f"{(sonuc or {}).get('neden') or (sonuc or {}).get('hata') or 'bilinmiyor'})")
+        _oto_bildir(cfg, chat_id,
+                    f"Belgesel yayınlanamadı ({(sonuc or {}).get('durum')}: "
+                    f"{(sonuc or {}).get('neden') or (sonuc or {}).get('hata') or 'bilinmiyor'})")
 
 
 def _hizli_komut(text):

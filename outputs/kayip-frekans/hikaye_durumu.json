@@ -174,7 +174,7 @@
   ],
   "series_status": {
     "KAYIP FREKANS": {
-      "son_yayinlanan_bolum": 1,
+      "son_yayinlanan_bolum": 2,
       "media_ids": [
         "17921078139540388",
         "17958836460341911",
@@ -185,5 +185,6 @@
     }
   },
   "son_islem": "topluluk_yenilendi",
-  "son_guncelleme": "2026-12-12T20:59:40"
+  "son_guncelleme": "2026-12-12T20:59:40",
+  "son_yayinlanan_bolum": 2
 }

@@ -1,19 +1,4 @@
 {
-  "durum": "bekliyor",
-  "son_yayinlanan_bolum": 1,
-  "pending": {
-    "durum": "bekliyor",
-    "folder": "outputs/kayip-frekans",
-    "mp4": "outputs/kayip-frekans/bolum2_final.mp4",
-    "video_yolu": "outputs/kayip-frekans/bolum2_final.mp4",
-    "kapak": "data/media_tmp/son_kapak.jpg",
-    "kapak_yolu": "data/media_tmp/son_kapak.jpg",
-    "seri_adi": "KAYIP FREKANS",
-    "seri_no": 1,
-    "bolum_no": 2,
-    "baslik": "ZEYNEP SİLAHINI ÇEKTİ Mİ?",
-    "aciklama": "ZEYNEP SİLAHINI ÇEKTİ Mİ?\nA) Telsizi kapat ve kac!\nB) Kapiyi ac!",
-    "created_at": "2026-12-12T22:46:11",
-    "expires_at": "2026-12-13T00:46:11"
-  }
+  "durum": "bos",
+  "son_yayinlanan_bolum": 2
 }
