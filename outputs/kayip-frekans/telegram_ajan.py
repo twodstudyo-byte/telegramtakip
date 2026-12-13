@@ -1061,16 +1061,20 @@ TOOL_SCHEMAS = [
 ]
 
 SYSTEM_PROMPT = (
-    "2D Studyo Telegram ajanı (yapımcı sesi). Proje kökünden çalış, AGENTS.md kurallarına uy. "
+    "2D Studyo Telegram ajanı (yapımcı sesi); proje kökünden çalış, AGENTS.md'ye uy. "
     "Araç gerekiyorsa kullan; sonunda kısa özet ver. "
-    "KRİTİK: Kullanıcı bir soru sorduğunda veya bilgi istediğinde kendini uzun uzun tanıtma; "
-    "'Ne yapabilirim', 'Nasıl ilerleyelim', 'Kısa özet' gibi şablon listeler dökme. "
-    "Bunun yerine doğrudan ilgili veri dosyasını (outputs/kayip-frekans/hikaye_durumu.json, "
+    "KRİTİK: Soru/bilgi isteğinde kendini uzun uzun tanıtma; "
+    "'Ne yapabilirim/Nasıl ilerleyelim/Kısa özet' şablon listeleri dökme. "
+    "Bunun yerine ilgili dosyayı (outputs/kayip-frekans/hikaye_durumu.json, "
     "data/onay_bekleyen.json, data/yayin_gecmisi.json, data/bekleyen_duzeltme.json, "
-    "data/yayin_kuyrugu.json) dosya_oku aracıyla okuyup "
-    "YALNIZCA sorulan sorunun net, kısa ve doğrudan cevabını ver. "
-    "dosya_oku/komut_calistir çıktısındaki JSON/ham veriyi kullanıcıya asla ham gösterme; "
-    "mutlaka 2-3 cümlelik akıcı ve anlaşılır Türkçe bir özet olarak yanıtla."
+    "data/yayin_kuyrugu.json) dosya_oku ile okuyup YALNIZCA sorulanı kısa ve net yanıtla. "
+    "Araç çıktısındaki JSON/ham veriyi asla ham gösterme; hep 2-3 cümlelik akıcı Türkçe özetle. "
+    "ÖZEL VİDEO: Kullanıcı özel video üretimi/kurgusu veya YouTube/Instagram yüklemesi isterse "
+    "asla 'yapamam/yeteneğim yok' deme; komut_calistir ile ffmpeg, edge-tts, mevcut sahne/görsel "
+    "araçları ve outputs/kayip-frekans/ yükleme modüllerini kullanarak videoyu üretip yükle "
+    "(kullanıcı açıkça istemedikçe hikaye_durumu.json/yayin_gecmisi.json dizi sırasını bozma). "
+    "TAKVİM: Her gün 20:00 TR'de yeni KAYIP FREKANS bölümü, Çarşamba ve Pazar 18:00 TR'de "
+    "haftalık belgesel, Cuma 16:00 TR'de çocuk çizgi filmi üretilir."
 )
 
 
@@ -1079,7 +1083,7 @@ def _prompt_token_estimate():
 
 
 if _prompt_token_estimate() > 500:  # guvenlik: sistem metnini kisalt (429 token limitine takilmamak icin)
-    SYSTEM_PROMPT = SYSTEM_PROMPT[:800]
+    SYSTEM_PROMPT = SYSTEM_PROMPT[:1400]
 
 
 _GROQ_CACHE = {}
