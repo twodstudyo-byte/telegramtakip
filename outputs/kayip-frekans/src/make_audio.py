@@ -18,6 +18,8 @@ import math
 import os
 import re
 import subprocess
+import time
+import traceback
 
 def _ffmpeg_exe():
     import shutil as _sh
@@ -74,7 +76,15 @@ def api(key, method, path, body=None):
         with urllib.request.urlopen(req, data=data, timeout=180) as r:
             return r.read()
     except urllib.error.HTTPError as e:
-        print(f"HTTP {e.code} {path}: {e.read().decode('utf-8', 'replace')[:400]}")
+        _gbody = ""
+        try:
+            _gbody = e.read().decode("utf-8", "replace")[:400]
+        except Exception:
+            pass
+        print(f"[make_audio] HTTP {e.code} {method} {path}: {_gbody}")
+        raise
+    except Exception as e:
+        print(f"[make_audio] AG HATASI {method} {path}: {type(e).__name__}: {e}")
         raise
 
 
@@ -96,13 +106,45 @@ def _cast_ses_override(chosen, by_id):
     return chosen
 
 
+_YEDEK_SESLER = {
+    "mert": "fg8pljYEn5ahwjyOQaro",
+    "dis_ses": "7VqWGAWwo2HMrylfKrcm",
+    "bilinmeyen": "DpEiQMnL9WxMsymCsjPY",
+    "zeynep": "fg8pljYEn5ahwjyOQaro",
+}
+
+
+def _yedek_sesler():
+    return {r: {"id": v, "name": r, "labels": None} for r, v in _YEDEK_SESLER.items()}
+
+
 def pick_voices(key):
-    """Turkce tonlamasi en dogal ve dinamik sesleri sec (Mert, Dis Ses, Bilinmeyen)."""
+    """Turkce tonlamasi en dogal ve dinamik sesleri sec (Mert, Dis Ses, Bilinmeyen).
+
+    Onbellek bozuksa silinip yeniden cekilir; API erisilemezse/yoksa bilinen ses
+    kimlikleriyle yedek sozluk doner (surec cokmez, edge-tts fallback devrededir).
+    """
     cached = os.path.join(VOICE_DIR, "voices_v2.json")
     if os.path.exists(cached):
-        return _cast_ses_override(json.load(open(cached, encoding="utf-8")), None)
-
-    voices = json.loads(api(key, "GET", "/v2/voices?show_legacy=false"))["voices"]
+        try:
+            _c = json.load(open(cached, encoding="utf-8"))
+            if isinstance(_c, dict) and _c:
+                return _cast_ses_override(_c, None)
+            raise ValueError("bos/gecersiz voices onbellegi")
+        except Exception as e:
+            print(f"[make_audio] voices onbellegi bozuk ({e}); silinip yeniden cekiliyor...")
+            try:
+                os.remove(cached)
+            except Exception:
+                pass
+    if not key:
+        print("[make_audio] ElevenLabs anahtari yok; yedek ses kimlikleri kullaniliyor (edge-tts fallback aktif).")
+        return _cast_ses_override(_yedek_sesler(), None)
+    try:
+        voices = json.loads(api(key, "GET", "/v2/voices?show_legacy=false"))["voices"]
+    except Exception as e:
+        print(f"[make_audio] ses listesi alinamadi ({type(e).__name__}: {e}); yedek ses kimlikleriyle devam ediliyor...")
+        return _cast_ses_override(_yedek_sesler(), None)
     by_id = {v["voice_id"]: v for v in voices}
 
     # Oncelikli Turkce karakter sesleri (test edilmis, en dogal TR tonlamali)
@@ -165,9 +207,29 @@ LINES = [
 _senaryo_path = os.path.join(EP, "senaryo.json")
 if os.path.exists(_senaryo_path):
     try:
-        LINES = [(d["speaker"], d["shot"], d["text"], d["tts"], d["stab"], d["speed"])
-                 for d in json.load(open(_senaryo_path, encoding="utf-8"))]
-        print("senaryo.json yuklendi:", len(LINES), "satir")
+        _ham = json.load(open(_senaryo_path, encoding="utf-8"))
+        _yuklenen = []
+        for _i, d in enumerate(_ham if isinstance(_ham, list) else []):
+            if not isinstance(d, dict):
+                print(f"[make_audio] senaryo satir {_i} gecersiz (dict degil), atlandi.")
+                continue
+            _tts = str(d.get("tts") or d.get("text") or "").strip()
+            _txt = str(d.get("text") or _tts).strip()
+            if not _tts and not _txt:
+                print(f"[make_audio] senaryo satir {_i} bos metin, atlandi.")
+                continue
+            try:
+                _shot = int(d.get("shot"))
+            except Exception:
+                _shot = _i
+            _yuklenen.append((str(d.get("speaker") or "dis_ses").strip() or "dis_ses",
+                              _shot, _txt, _tts or _txt,
+                              d.get("stab"), d.get("speed")))
+        if _yuklenen:
+            LINES = _yuklenen
+            print("senaryo.json yuklendi:", len(LINES), "satir")
+        else:
+            print("senaryo.json bos/gecersiz; builtin kullaniliyor.")
     except Exception as _e:
         print("senaryo.json okunamadi, builtin kullaniliyor:", _e)
 
@@ -201,10 +263,79 @@ def _tts_temizle(text):
 _ELEVEN_KOTA = {"bakildi": False, "kalan": None}
 _EDGE_SESLERI = {"mert": "tr-TR-AhmetNeural", "dis_ses": "tr-TR-AhmetNeural",
                  "bilinmeyen": "tr-TR-AhmetNeural", "zeynep": "tr-TR-EmelNeural"}
+_SON_HATALAR = []
+
+
+def _hiz_clamp(deger, varsayilan=1.0):
+    """Hiz parametresini guvenli araliga (0.70-1.20) kelepcelelidir.
+
+    Kabul edilen bicimler: 1.12, "1.12", "1.12x", "+12%", "-5%", 112 (yuzde).
+    Gecersiz/None degerlerde varsayilan kullanilir. STT tekrar dongusu
+    senaryo.json'a farkli hizlar yazsa da format bozuklugu sureci cokmez.
+    """
+    try:
+        if deger is None or (isinstance(deger, str) and not deger.strip()):
+            v = float(varsayilan)
+        elif isinstance(deger, str):
+            s = deger.strip().replace(",", ".")
+            if s.endswith("%"):
+                v = 100.0 + float(s[:-1])
+                v = v / 100.0 if v > 2 else float(s[:-1]) / 100.0 + 1.0
+            else:
+                v = float(s.rstrip("xX"))
+        else:
+            v = float(deger)
+        if v > 10.0:  # yuzde bicimi (orn. 112 -> 1.12); 2.5 gibi degerler asagi clamp'e gider
+            v = v / 100.0
+        if not math.isfinite(v):
+            v = float(varsayilan)
+    except Exception:
+        v = float(varsayilan)
+    return round(min(1.20, max(0.70, v)), 3)
+
+
+def _stab_clamp(deger, varsayilan=None):
+    """Stability degerini 0.0-1.0 araligina kelepcelelidir."""
+    try:
+        v = float(STABILITY if varsayilan is None else varsayilan) if deger is None else float(deger)
+        if not math.isfinite(v):
+            v = float(STABILITY)
+    except Exception:
+        v = float(STABILITY)
+    return round(min(1.0, max(0.0, v)), 3)
+
+
+def _eleven_hizi(hiz_clampli):
+    """Satir hizini (1.0 referans) Eleven taban hizi 0.94'un cevresine bindirir."""
+    return round(min(1.20, max(0.70, 0.94 * float(hiz_clampli))), 3)
+
+
+def _mp3_gecerli_mi(data):
+    if not data or len(data) <= 2000:
+        return False
+    return data[:3] == b"ID3" or data[0] == 0xFF and (data[1] & 0xE0) == 0xE0
+
+
+def _hata_kodu(e):
+    kod = getattr(e, "code", None)
+    if kod is None:
+        kod = getattr(getattr(e, "response", None), "status_code", None)
+    return kod
+
+
+def _gecici_hata_mi(e):
+    kod = _hata_kodu(e)
+    if kod in (408, 425, 429) or (isinstance(kod, int) and kod >= 500):
+        return True
+    s = str(e).lower()
+    return any(k in s for k in ("timeout", "timed out", "temporarily", "connection",
+                                "reset by peer", "unavailable", "try again"))
 
 
 def _eleven_kalan(key):
     """Kalan ElevenLabs karakter kotasi (proses basina 1 kez sorulur)."""
+    if not key:
+        return None
     if _ELEVEN_KOTA["bakildi"]:
         return _ELEVEN_KOTA["kalan"]
     _ELEVEN_KOTA["bakildi"] = True
@@ -217,83 +348,176 @@ def _eleven_kalan(key):
     return _ELEVEN_KOTA["kalan"]
 
 
-def _edge_mp3(text, sp):
+def _edge_mp3(text, sp, hiz=1.0):
     """Ucretsiz edge-tts (tr-TR-AhmetNeural) ile mp3 baytlarina cevirir."""
     import asyncio
     import edge_tts
     ses = _EDGE_SESLERI.get(sp, "tr-TR-AhmetNeural")
+    _oran = _hiz_clamp(hiz)
+    _yuzde = int(round((_oran - 1.0) * 100))
+    _rate = f"{_yuzde:+d}%"
 
     async def _topla():
         buf = bytearray()
-        async for parca in edge_tts.Communicate(text, ses).stream():
+        async for parca in edge_tts.Communicate(text, ses, rate=_rate).stream():
             if parca.get("type") == "audio":
                 buf.extend(parca.get("data") or b"")
         return bytes(buf)
     return asyncio.run(_topla()), f"edge-tts:{ses}"
 
 
+def _edge_fallback(clean, sp, hiz=1.0, deneme_sayisi=3):
+    """ElevenLabs basarisiz/alternatif yoksa edge-tts'i retry ile dener.
+
+    Gecici aksakliklarda surec cokmez: her deneme loglanir, gecerli mp3
+    bulunamazsa son hata detayiyla RuntimeError firlatilir (main yakalar).
+    """
+    son_hata = None
+    for den in range(1, int(deneme_sayisi) + 1):
+        try:
+            mp3, model = _edge_mp3(clean, sp, hiz)
+            if _mp3_gecerli_mi(mp3):
+                if den > 1:
+                    print(f"[make_audio] edge-tts fallback {den}. denemede basarili ({sp}).")
+                return mp3, model
+            son_hata = RuntimeError(f"edge-tts gecersiz mp3 dondu ({len(mp3 or b'')} bayt)")
+            print(f"[make_audio] edge-tts deneme {den} gecersiz mp3 ({sp}): {son_hata}")
+        except Exception as e:
+            son_hata = e
+            print(f"[make_audio] edge-tts deneme {den} basarisiz ({sp}): {type(e).__name__}: {str(e)[:300]}")
+        if den < deneme_sayisi:
+            time.sleep(min(2 * den, 8))
+    raise RuntimeError(f"TTS fallback tukendi ({sp}): {type(son_hata).__name__}: {son_hata}") from son_hata
+
+
 def _kota_hatasi_mi(e):
-    s = str(e)
-    return "401" in s or "429" in s or "quota" in s.lower() or "insufficient" in s.lower()
+    if _hata_kodu(e) in (401, 403, 429):
+        return True
+    s = str(e).lower()
+    return ("401" in s or "429" in s or "quota" in s or "insufficient" in s
+            or "invalid api key" in s or "unauthorized" in s)
 
 
 def tts_once(key, vid, tts_text, stab, speed, sp):
     """Model sabit: eleven_multilingual_v2 (dogal Turkce tonlama).
 
-    Kota yetersizse veya 401/429 gelirse uretim kesilmez: edge-tts yedegine gecilir.
+    Sertlestirme: metin/hiz/stability dogrulanir (clamp), gecici hatalar
+    (5xx/zaman asimi/baglanti) artan beklemeyle 3 kez yeniden denenir;
+    kota/401/429 ve kalici hatalarda edge-tts fallback'ine gecilir. Bos
+    metin ValueError olarak isaretlenir (cagri tarafi satiri atlar).
     """
-    order = ["eleven_multilingual_v2"]
-    _temiz0 = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", tts_text).strip()))
+    model = "eleven_multilingual_v2"
+    clean = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", str(tts_text or "")).strip()))
+    if not clean:
+        raise ValueError(f"bos TTS metni ({sp})")
+    hiz = _hiz_clamp(speed)
+    if speed is not None and str(speed) != str(hiz):
+        print(f"[make_audio] hiz clamp: {speed!r} -> {hiz} ({sp})")
+    _stab_clamp(stab)  # dogrulanir; govdedeki stability globalden gelir (mevcut davranis)
+    if not key:
+        print(f"[make_audio] ElevenLabs anahtari yok; edge-tts fallback ({sp})...")
+        return _edge_fallback(clean, sp, hiz)
     _kalan = _eleven_kalan(key)
-    if _kalan is not None and _kalan < len(_temiz0) + 500:
+    if _kalan is not None and _kalan < len(clean) + 500:
         print(f"  [kota] ElevenLabs kalan {_kalan} yetersiz; edge-tts'e geciliyor...")
-        return _edge_mp3(_temiz0, sp)
-    last_err = None
-    for model in order:
-        clean = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", tts_text).strip()))
-        # AGENTS 4.14: stability 0.25, style 0.75 (duygulu ama takilmasiz net tonlama)
-        stab_v = STABILITY
-        style_v = 0.35
-        body = {
-            "text": clean,
-            "model_id": model,
-            "voice_settings": {
-                "stability": stab_v,
-                "similarity_boost": 0.78,
-                "style": style_v,
-                "use_speaker_boost": True,
-                "speed": 0.94,
-            },
-        }
+        return _edge_fallback(clean, sp, hiz)
+    body = {
+        "text": clean,
+        "model_id": model,
+        "voice_settings": {
+            "stability": STABILITY,
+            "similarity_boost": 0.78,
+            "style": 0.35,
+            "use_speaker_boost": True,
+            "speed": _eleven_hizi(hiz),
+        },
+    }
+    son_hata = None
+    for den in range(1, 4):
         try:
             mp3 = api(key, "POST", f"/v1/text-to-speech/{vid}", body)
+            if not _mp3_gecerli_mi(mp3):
+                raise RuntimeError(f"gecersiz mp3 yaniti ({len(mp3 or b'')} bayt)")
             _MODEL_OK[sp] = model
+            if den > 1:
+                print(f"[make_audio] ElevenLabs {den}. denemede basarili ({sp}).")
             return mp3, model
         except Exception as e:
-            last_err = e
+            son_hata = e
+            print(f"[make_audio] ElevenLabs deneme {den}/3 basarisiz ({sp}, kod={_hata_kodu(e)}): "
+                  f"{type(e).__name__}: {str(e)[:300]}")
             if _kota_hatasi_mi(e):
                 print(f"  [kota] ElevenLabs hata ({e}); edge-tts yedegine geciliyor...")
-                return _edge_mp3(clean, sp)
-            print(f"  {model} olmadi ({sp}), siradaki deneniyor...")
-    raise last_err
+                return _edge_fallback(clean, sp, hiz)
+            if den < 3 and _gecici_hata_mi(e):
+                time.sleep(min(2 * den, 8))
+                continue
+            # Kalici hata (orn. 422): ayni istegi tekrarlamak yerine edge-tts'e dus.
+            print(f"[make_audio] kalici ElevenLabs hatasi; edge-tts fallback deneniyor ({sp})...")
+            return _edge_fallback(clean, sp, hiz)
+    raise RuntimeError(f"ElevenLabs tukendi ({sp}): {son_hata}") from son_hata
 
 
 def gen_lines(key, voices):
+    """Her satiri ayri try/except ile uretir: tek satirdaki TTS aksakligi
+    (bos metin, gecersiz mp3, saglayici hatasi) tum sureci cokmez; satir
+    atlanir ve hata _SON_HATALAR'a + loga islenir (STT kapisi bunu gorur)."""
     counters, files = {}, []
-    for sp, shot, display, tts_text, stab, speed in LINES:
+    _SON_HATALAR.clear()
+    for sp0, shot, display, tts_text, stab, speed in LINES:
+        sp = str(sp0 or "").strip() or "dis_ses"
         counters[sp] = counters.get(sp, 0) + 1
+        voice = (voices or {}).get(sp) or (voices or {}).get("dis_ses")
+        if voice is None and voices:
+            voice = next(iter(voices.values()))
+        if voice is None:
+            voice = _yedek_sesler().get(sp) or _yedek_sesler()["dis_ses"]
+            print(f"[make_audio] konusmacin sesi yok ({sp}); yedek ses kimligine dusuldu.")
+        elif sp not in (voices or {}):
+            print(f"[make_audio] tanimsiz konusmacin ({sp}); dis_ses sesine eslendi.")
+        _temiz = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", str(tts_text or "")).strip()))
+        if not _temiz:
+            _hata = f"bos TTS metni atlandi (shot={shot}, konusmacin={sp})"
+            print(f"[make_audio] HATA: {_hata}")
+            _SON_HATALAR.append(_hata)
+            continue
+        hiz = _hiz_clamp(speed)
         # cache key includes voice_id + settings + text so voice/style updates regenerate cleanly
-        sig = f"{voices[sp]['id']}|{STABILITY}|{speed}|{tts_text}"
+        sig = f"{voice['id']}|{STABILITY}|{hiz}|{tts_text}"
         _h = hashlib.sha256(sig.encode("utf-8")).hexdigest()[:8]
         fname = f"{sp}-{counters[sp]:02d}-{_h}.mp3"
         path = os.path.join(VOICE_DIR, fname)
-        if not (os.path.exists(path) and os.path.getsize(path) > 2000):
-            mp3, model = tts_once(key, voices[sp]["id"], tts_text, stab, speed, sp)
-            open(path, "wb").write(mp3)
-            print("generated", fname, len(mp3), "B", model)
-        else:
-            print("exists", fname)
+        try:
+            _onbellegec = False
+            if os.path.exists(path) and os.path.getsize(path) > 2000:
+                try:
+                    _onbellegec = _mp3_gecerli_mi(open(path, "rb").read())
+                except Exception:
+                    _onbellegec = False
+                if not _onbellegec:
+                    print(f"[make_audio] bozuk onbellek mp3 siliniyor: {fname}")
+                    try:
+                        os.remove(path)
+                    except Exception:
+                        pass
+            if not _onbellegec:
+                mp3, model = tts_once(key, voice["id"], tts_text, stab, speed, sp)
+                if not _mp3_gecerli_mi(mp3):
+                    raise RuntimeError(f"uretilen mp3 gecersiz ({len(mp3 or b'')} bayt, {fname})")
+                _tmp = path + ".tmp"
+                open(_tmp, "wb").write(mp3)
+                os.replace(_tmp, path)
+                print("generated", fname, len(mp3), "B", model)
+            else:
+                print("exists", fname)
+        except Exception as e:
+            _hata = (f"shot={shot} konusmacin={sp}: {type(e).__name__}: {str(e)[:300]}")
+            print(f"[make_audio] HATA satir atlandi ({_hata})")
+            _SON_HATALAR.append(_hata)
+            continue
         files.append((sp, shot, display, fname))
+    if _SON_HATALAR:
+        print(f"[make_audio] UYARI: {len(_SON_HATALAR)} satir uretilemedi: {_SON_HATALAR}")
     return files
 
 
@@ -339,7 +563,12 @@ def phone_eerie_fx(data):
 
 
 def to_wav(mp3, wav):
-    subprocess.run([FFMPEG_EXE, "-y", "-v", "error", "-i", mp3, "-ar", str(SR), "-ac", "1", wav], check=True)
+    """mp3 -> wav donusumu; ffmpeg cikisi loglanir, cikti dogrulanir."""
+    r = subprocess.run([FFMPEG_EXE, "-y", "-v", "error", "-i", mp3, "-ar", str(SR), "-ac", "1", wav],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not (os.path.exists(wav) and os.path.getsize(wav) > 1000):
+        raise RuntimeError(f"ffmpeg donusumu basarisiz ({os.path.basename(mp3)} -> {os.path.basename(wav)}, "
+                           f"kod={r.returncode}): {(r.stderr or '')[-400:]}")
 
 
 def read_wav(path):
@@ -457,21 +686,30 @@ def add(track, sig, at_sec, gain=1.0):
     track[s:e] += sig[:e - s] * gain
 
 
-def main():
+def _main_govde():
     key = find_key()
     if not key:
-        print("HATA: ELEVENLABS_API_KEY bulunamadi (.env).")
-        return 2
+        print("[make_audio] UYARI: ELEVENLABS_API_KEY bulunamadi; edge-tts fallback ile devam ediliyor.")
     voices = pick_voices(key)
     files = gen_lines(key, voices)
+    if not files:
+        print(f"[make_audio] HATA: hicbir satir seslendirilemedi ({len(_SON_HATALAR)} hata). "
+              "Saglayici/ag durumunu kontrol edin.")
+        return 2
+    if _SON_HATALAR:
+        print(f"[make_audio] UYARI: {len(_SON_HATALAR)} satir eksik uretildi; STT kapisi bunu isaretleyecektir.")
 
     items, total_cursor = [], 0.25
     wavs = []
     for pos, (sp, shot, text, fname) in enumerate(files):
         wav_name = fname[:-4] + ".wav"
-        to_wav(os.path.join(VOICE_DIR, fname), os.path.join(VOICE_DIR, wav_name))
         wav_path = os.path.join(VOICE_DIR, wav_name)
-        data = compress_pauses(read_wav(wav_path))
+        try:
+            to_wav(os.path.join(VOICE_DIR, fname), wav_path)
+            data = compress_pauses(read_wav(wav_path))
+        except Exception as e:
+            print(f"[make_audio] HATA wav donusumu atlandi ({fname}): {type(e).__name__}: {str(e)[:300]}")
+            continue
         if sp == "bilinmeyen":
             data = phone_eerie_fx(data)
         if TEMPO != 1.0 and len(data) > SR:  # hafif tempo (pitch hafif yukari, anlasilirlik tam)
@@ -497,18 +735,30 @@ def main():
         print(f"  shot{it['shot']} {it['speaker']:11s} {it['start']:6.2f}s +{it['dur']:.2f}s  {it['text'][:54]}")
 
     by_shot = {it["shot"]: it for it in items}
-    s3_end = by_shot[3]["start"] + by_shot[3]["dur"]
-    s4_start = by_shot[4]["start"]
-    s5_start = by_shot[5]["start"]
+
+    def _shot_bul(n, yedek_idx):
+        # Shot numarasi eksikse (atlanmis satir / farkli senaryo) en yakin satira dus;
+        # KeyError ile exit code 1 yerine loglu, guvenli devam.
+        if n in by_shot:
+            return by_shot[n]
+        idx = min(max(int(yedek_idx), 0), len(items) - 1)
+        print(f"[make_audio] UYARI: shot {n} bulunamadi; {items[idx]['shot']} kullaniliyor.")
+        return items[idx]
+
+    _s1, _s2, _s3, _s4, _s5 = (_shot_bul(1, 1), _shot_bul(2, 2), _shot_bul(3, 3),
+                               _shot_bul(4, 4), _shot_bul(5, len(items) - 1))
+    s3_end = _s3["start"] + _s3["dur"]
+    s4_start = _s4["start"]
+    s5_start = _s5["start"]
 
     events = {
-        "thunder": [0.2, round(by_shot[1]["start"] - 0.15, 3)],
-        "tick_start": round(by_shot[3]["start"] - 0.35, 3),
+        "thunder": [0.2, round(_s1["start"] - 0.15, 3)],
+        "tick_start": round(_s3["start"] - 0.35, 3),
         "buzz": round(s3_end + 0.10, 3),
         "ping": round(s4_start - 0.25, 3),
         "door_handle": round(s5_start - 0.30, 3),
         "freeze": round(s5_start - 0.15, 3),
-        "drone_start": round(by_shot[2]["start"], 3),
+        "drone_start": round(_s2["start"], 3),
         # Sahne gecisleri + ilk-sahne hook kesmesi (2,8 sn) icin whoosh vurulari
         "whoosh": sorted({round(x["start"] - x["pre"], 3) for x in items[1:]} | {2.8}),
     }
@@ -616,6 +866,43 @@ def main():
     json.dump(tl, open(os.path.join(EP, "timeline.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print("Yazildi:", out, "ve timeline.json")
     return 0
+
+
+def dogrula_satirlari():
+    """Dry-run dogrulamasi: LINES'i API cagrisi yapmadan denetler.
+
+    Donus: fatal sorun yoksa 0, bos metin/konusmacisiz satir varsa 2.
+    (Hiz/stability bozuk bicimleri clamp ile raporlanip fatal sayilmaz.)
+    """
+    sorunlar = 0
+    for i, (sp, shot, display, tts_text, stab, speed) in enumerate(LINES):
+        _temiz = _tts_temizle(_tts_duzelt(re.sub(r"\[[^\]]+\]", "", str(tts_text or "")).strip()))
+        _hiz = _hiz_clamp(speed)
+        _mesaj = f"satir {i} shot={shot} sp={sp} hiz {speed!r}->{_hiz} stab={_stab_clamp(stab)}"
+        if not str(sp or "").strip():
+            print(f"[make_audio][dry-run] SORUN {_mesaj}: bos konusmacin")
+            sorunlar += 1
+        elif not _temiz:
+            print(f"[make_audio][dry-run] SORUN {_mesaj}: bos TTS metni")
+            sorunlar += 1
+        else:
+            print(f"[make_audio][dry-run] OK {_mesaj} ({len(_temiz)} karakter)")
+    print(f"[make_audio][dry-run] toplam {len(LINES)} satir, sorun: {sorunlar}")
+    return 2 if sorunlar else 0
+
+
+def main():
+    """Detayli hata loguyla calistirir; yakalanmayan hatada exit 1 yerine
+    traceback + ozet loglanip 2 donulur (gecici TTS aksakligi sureci cokmez)."""
+    if "--dry-run" in sys.argv:
+        return dogrula_satirlari()
+    try:
+        return _main_govde()
+    except Exception as e:
+        print(f"[make_audio] KRITIK HATA: {type(e).__name__}: {e}")
+        traceback.print_exc()
+        print("[make_audio] Surec exit code 1 ile cokmek yerine detayli log ile sonlandi (kod 2).")
+        return 2
 
 
 if __name__ == "__main__":

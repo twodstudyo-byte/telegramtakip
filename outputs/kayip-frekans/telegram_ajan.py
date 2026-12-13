@@ -1073,8 +1073,7 @@ SYSTEM_PROMPT = (
     "asla 'yapamam/yeteneğim yok' deme; komut_calistir ile ffmpeg, edge-tts, mevcut sahne/görsel "
     "araçları ve outputs/kayip-frekans/ yükleme modüllerini kullanarak videoyu üretip yükle "
     "(kullanıcı açıkça istemedikçe hikaye_durumu.json/yayin_gecmisi.json dizi sırasını bozma). "
-    "TAKVİM: Her gün 20:00 TR'de yeni KAYIP FREKANS bölümü, Çarşamba ve Pazar 18:00 TR'de "
-    "haftalık belgesel, Cuma 16:00 TR'de çocuk çizgi filmi üretilir."
+    "TAKVİM: Salı, Cuma ve Cumartesi 17:00 TR'de birleşik 16:9 formatında yeni bölüm üretilir."
 )
 
 
@@ -1771,9 +1770,9 @@ def _ig_env_hatasiz():
 
 
 URETIM_TETIKLEYICILERI = {
-    "/belgesel": "belgesel", "belgesel üret": "belgesel",
-    "/cizgifilm": "cizgi", "çizgi film üret": "cizgi",
-    "/bolum": "bolum", "bölüm üret": "bolum",
+    "/belgesel": "birlesik", "belgesel üret": "birlesik",
+    "/cizgifilm": "birlesik", "çizgi film üret": "birlesik",
+    "/bolum": "birlesik", "bölüm üret": "birlesik",
 }
 
 
@@ -1783,6 +1782,8 @@ def _uretim_tetikleyici(text):
     Mesajda rastgele "belgesel/cizgi film/bolum" gecmesi (veya 'belgesel üret'
     gibi slash'siz cumleler) uretim BASLATMAZ; onlar llm_turn'a gider.
     Slash komutlarinda @botname eki dusurulur; tam eslesme (tek token) ister.
+    /bolum, /cizgifilm ve /belgesel komutlarinin TAMAMI birlesik 16:9 formatina
+    yonlenir (tek uretim hatti).
     """
     t = str(text or "").replace("İ", "i").replace("I", "ı").lower()
     t = re.sub(r"\s+", " ", t).strip()
@@ -1791,13 +1792,44 @@ def _uretim_tetikleyici(text):
     parcalar = t.split()
     ilk = parcalar[0].split("@")[0]
     if len(parcalar) == 1 and ilk in ("/belgesel", "/cizgifilm", "/bolum"):
-        return {"belgesel": "belgesel", "cizgifilm": "cizgi", "bolum": "bolum"}[ilk[1:]]
+        return "birlesik"
     return None
 
 
 def _belgesel_komutu(text):
-    """Geriye uyumluluk: yalnizca kesin belgesel tetikleyicisi."""
-    return _uretim_tetikleyici(text) == "belgesel"
+    """Geriye uyumluluk: kesin uretim tetikleyicisi artik birlesik 16:9'a yonlenir."""
+    return _uretim_tetikleyici(text) == "birlesik"
+
+
+def _birlesik_tetikle(cfg, chat_id):
+    """Birlesik 16:9 bolum uretir ve onizlemeyi Telegram'a gonderir.
+
+    /bolum, /cizgifilm ve /belgesel komutlarinin ortak calisma govdesi:
+    cizgi_film_uretici.birlesik_uret (16:9 yatay animasyon + akici dis ses +
+    karaoke anahtar kelime vurgulari + bolum sonu A/B anketi).
+    """
+    try:
+        import importlib.util as _ilu
+        _p = os.path.join(BASE, "cizgi_film_uretici.py")
+        _spec = _ilu.spec_from_file_location("cizgi_film_uretici", _p)
+        _mod = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(_mod)
+        sonuc = _mod.birlesik_uret(yukle=False)
+        if not sonuc or not sonuc.get("mp4"):
+            raise RuntimeError("Birlesik 16:9 uretimi sonucsuz kaldi")
+        send_video(cfg, chat_id, sonuc["mp4"],
+                   f"Birleşik 16:9 bölüm hazır: {sonuc.get('baslik')}\n"
+                   "Bölüm sonu anketi: A mı B mi? Yorumlara yazın!")
+        if sonuc.get("kapak") and os.path.exists(sonuc["kapak"]):
+            send_photo(cfg, chat_id, sonuc["kapak"], "Kapak onizlemesi")
+        print(f"Birlesik 16:9 onizlemesi gonderildi: {sonuc.get('baslik')}", flush=True)
+    except Exception as e:
+        print(f"Birlesik 16:9 tetikleme hatasi: {e}", flush=True)
+        _oto_hata("birlesik_16x9_uretimi", e)
+        try:
+            send_message(cfg, chat_id, f"Birleşik 16:9 bölüm üretilemedi: {e}")
+        except Exception:
+            pass
 
 
 def _cizgi_tetikle(cfg, chat_id):
@@ -2098,23 +2130,13 @@ def main():
                                          f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
                     continue
                 _tetik = _uretim_tetikleyici(text)
-                if _tetik == "belgesel":
+                if _tetik == "birlesik":
+                    # /bolum, /cizgifilm ve /belgesel artik TEK birlesik 16:9 hattina yonlenir.
                     send_message(cfg, chat_id,
-                                 "Belgesel üretimi başlatıldı; trend konusu secilip 16:9 uzun format uretilecek. Bitince onizlemeyi buraya gonderecegim.")
-                    threading.Thread(target=_belgesel_tetikle, args=(cfg, chat_id),
-                                     daemon=True, name="belgesel-tetik").start()
-                    continue
-                if _tetik == "cizgi":
-                    send_message(cfg, chat_id,
-                                 "Çizgi film üretimi başlatıldı; karakterler ve müzikle 16:9 masal hazırlanıyor. Bitince önizlemeyi buraya göndereceğim.")
-                    threading.Thread(target=_cizgi_tetikle, args=(cfg, chat_id),
-                                     daemon=True, name="cizgi-tetik").start()
-                    continue
-                if _tetik == "bolum":
-                    send_message(cfg, chat_id,
-                                 "Bölüm üretimi başlatıldı; yeni bölüm üretilip önizlemesi buraya gönderilecek.")
-                    threading.Thread(target=_bolum_tetikle, args=(cfg, chat_id),
-                                     daemon=True, name="bolum-tetik").start()
+                                 "Birleşik 16:9 bölüm üretimi başlatıldı; 16:9 yatay animasyon, akıcı dış "
+                                 "ses ve bölüm sonu A/B anketiyle hazırlanacak. Bitince önizlemeyi buraya göndereceğim.")
+                    threading.Thread(target=_birlesik_tetikle, args=(cfg, chat_id),
+                                     daemon=True, name="birlesik-16x9-tetik").start()
                     continue
                 answer = llm_turn(cfg, text)
                 if not answer or not str(answer).strip():

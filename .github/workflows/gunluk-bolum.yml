@@ -1,12 +1,11 @@
 name: 2D Studyo Gunluk Bolum (20:00 TR)
 
-# Her aksam 20:00 Turkiye (17:00 UTC, TR sabit UTC+3) + manuel Run workflow.
+# Zamanlanmis cron KAPATILDI (birlesik 16:9 hatti: Sali/Cuma/Cumartesi 17:00 TR →
+# birlesik-16x9.yml). Asagidaki akis yalnizca manuel Run workflow ile calisir.
 # Sabit bolum/cikti YOK: auto_producer hikaye_durumu.json'dan siradaki bolumu bulur,
 # basligi/cikiyi kendi cozer. Varsayilan mod=onay: once Telegram (@ayasi2bot admin)
 # onizlemesi gonderilir; dogrudan yayin yalniz mod=yayinla ile (manuel).
 on:
-  schedule:
-    - cron: "0 17 * * *"
   workflow_dispatch:
     inputs:
       seri_adi:

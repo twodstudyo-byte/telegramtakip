@@ -1,10 +1,8 @@
 name: 2D Studyo Cocuk Cizgi Film (Haftalik)
 
-# Yalnizca Cuma 16:00 TR (13:00 UTC, TR sabit UTC+3) - haftada 1 kez (gunluk kota korumasi)
-# + manuel Run workflow.
+# Zamanlanmis cron KAPATILDI (birlesik 16:9 hatti: Sali/Cuma/Cumartesi 17:00 TR →
+# birlesik-16x9.yml, --birlesik modu). Asagidaki akis yalnizca manuel calisir.
 on:
-  schedule:
-    - cron: "0 13 * * 5"
   workflow_dispatch:
     inputs:
       konu:

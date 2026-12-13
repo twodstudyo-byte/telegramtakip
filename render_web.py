@@ -20,9 +20,9 @@ KESIN_ONAY_KELIMELERI = ("onayla", "yayınla", "yayinla", "/onayla", "/yayinla")
 
 
 URETIM_TETIKLEYICILERI = {
-    "/belgesel": "belgesel", "belgesel üret": "belgesel",
-    "/cizgifilm": "cizgi", "çizgi film üret": "cizgi",
-    "/bolum": "bolum", "bölüm üret": "bolum",
+    "/belgesel": "birlesik", "belgesel üret": "birlesik",
+    "/cizgifilm": "birlesik", "çizgi film üret": "birlesik",
+    "/bolum": "birlesik", "bölüm üret": "birlesik",
 }
 
 
@@ -40,7 +40,8 @@ def _uretim_tetikleyici(metin):
     parcalar = t.split()
     ilk = parcalar[0].split("@")[0]
     if len(parcalar) == 1 and ilk in ("/belgesel", "/cizgifilm", "/bolum"):
-        return {"belgesel": "belgesel", "cizgifilm": "cizgi", "bolum": "bolum"}[ilk[1:]]
+        # Uc komutun tamami tek birlesik 16:9 hattina yonlenir (telegram_ajan ile ayni).
+        return "birlesik"
     return None
 
 

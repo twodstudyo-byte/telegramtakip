@@ -333,29 +333,31 @@ def _yerel_bugun_kaniti(workflow, tarih):
             return str(ham or "")[:10] == tarih
 
     try:
-        if workflow == "gunluk-bolum.yml":
-            onay = json.load(open(os.path.join(ROOT, "data", "onay_bekleyen.json"), encoding="utf-8")) or {}
-            if _tarih_eslesir((onay.get("pending") or {}).get("created_at")):
-                return True
-        if workflow in ("gunluk-bolum.yml", "haftalik-belgesel.yml"):
-            g = json.load(open(os.path.join(ROOT, "data", "yayin_gecmisi.json"), encoding="utf-8")) or []
+        if workflow == "birlesik-16x9.yml":
+            # Birlesik hat bugun herhangi bir uretim/yayin kaniti biraktiysa calisti sayilir.
+            try:
+                onay = json.load(open(os.path.join(ROOT, "data", "onay_bekleyen.json"), encoding="utf-8")) or {}
+            except Exception:
+                onay = {}
+            for _anahtar in ("pending", "belgesel_pending"):
+                if _tarih_eslesir((onay.get(_anahtar) or {}).get("created_at")):
+                    return True
+            try:
+                g = json.load(open(os.path.join(ROOT, "data", "yayin_gecmisi.json"), encoding="utf-8")) or []
+            except Exception:
+                g = []
             for e in g if isinstance(g, list) else []:
-                if not _tarih_eslesir(e.get("yukleme_at")):
+                if _tarih_eslesir(e.get("yukleme_at")):
+                    return True
+            for _dosya, _alanlar in (("belgesel_gecmisi.json", ("secim_at", "tarih")),
+                                     ("cizgi_film_gecmisi.json", ("tarih", "secim_at"))):
+                try:
+                    kayitlar = json.load(open(os.path.join(ROOT, "data", _dosya), encoding="utf-8")) or {}
+                except Exception:
                     continue
-                if workflow == "haftalik-belgesel.yml" and int(e.get("bolum_no") or 0) == 0:
-                    return True
-                if workflow == "gunluk-bolum.yml" and int(e.get("bolum_no") or 0) >= 1:
-                    return True
-        if workflow == "haftalik-belgesel.yml":
-            bg = json.load(open(os.path.join(ROOT, "data", "belgesel_gecmisi.json"), encoding="utf-8")) or {}
-            for k in (bg.get("kayitlar") or []):
-                if _tarih_eslesir(k.get("secim_at") or k.get("tarih")):
-                    return True
-        if workflow == "cizgi-film.yml":
-            cg = json.load(open(os.path.join(ROOT, "data", "cizgi_film_gecmisi.json"), encoding="utf-8")) or {}
-            for k in (cg.get("kayitlar") or []):
-                if _tarih_eslesir(k.get("tarih") or k.get("secim_at")):
-                    return True
+                for k in (kayitlar.get("kayitlar") or []):
+                    if any(_tarih_eslesir(k.get(a)) for a in _alanlar):
+                        return True
     except Exception:
         pass
     return False
@@ -373,9 +375,8 @@ def cron_sigortasi_kontrol(simdi_tr=None, env=None, bildir_fn=None, tetik_fn=Non
     """Zamaninda calismayan workflow'u telafi eder; ayni gun ayni workflow'u tekrar tetiklemez.
 
     Donus: tetiklenen workflow adlari listesi.
-    - Carsamba(2)/Pazar(6) >=18:05 TR -> haftalik-belgesel.yml
-    - Her gun >=20:05 TR -> gunluk-bolum.yml
-    - Cuma(4) >=16:05 TR -> cizgi-film.yml
+    - Sali(1)/Cuma(4)/Cumartesi(5) >=17:05 TR -> birlesik-16x9.yml (tek uretim hatti)
+    Eski her-gun 20:05 / Carsamba-Pazar 18:05 / Cuma 16:05 esikleri KULLANILMAZ.
     Bugun calisti kaniti: GitHub API kosulari (created_at Europe/Istanbul gunune gore;
     yalnizca bugunku kosular sayilir) + yerel kayitlar (yayin/onay/gecmis).
     Ayni gun ikinci tetikleme data/cron_sigorta.json ile engellenir.
@@ -387,12 +388,8 @@ def cron_sigortasi_kontrol(simdi_tr=None, env=None, bildir_fn=None, tetik_fn=Non
     yapilanlar = dict(kayit.get("tetiklemeler") or {})
     tetiklendi = []
     adaylar = []
-    if simdi.weekday() in (2, 6) and (simdi.hour, simdi.minute) >= (18, 5):
-        adaylar.append("haftalik-belgesel.yml")
-    if (simdi.hour, simdi.minute) >= (20, 5):
-        adaylar.append("gunluk-bolum.yml")
-    if simdi.weekday() == 4 and (simdi.hour, simdi.minute) >= (16, 5):
-        adaylar.append("cizgi-film.yml")
+    if simdi.weekday() in (1, 4, 5) and (simdi.hour, simdi.minute) >= (17, 5):
+        adaylar.append("birlesik-16x9.yml")
     for workflow in adaylar:
         if yapilanlar.get(workflow) == tarih:
             continue  # bugun zaten tetiklendi (mukerrer engeli)

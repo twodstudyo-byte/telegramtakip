@@ -1086,7 +1086,13 @@ def _telegram_kota_bildir(env, kapak, baslik, yayin_sonucu):
         return False
 
 
-def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
+BIRLESIK_ANKET = ("🗳 Bölüm Sonu Anketi\n"
+                  "A) Bu maceranın devamı gelsin mi? (A yaz)\n"
+                  "B) Yeni bir konu mu anlatalım? (B yaz)\n"
+                  "Yorumlara A mı B mi yazın!")
+
+
+def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None, anket_ekle=False):
     env = env if isinstance(env, dict) else ig.load_env()
     if not konu:
         konu = tema_sec(env)
@@ -1217,11 +1223,15 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     video_renderle_cizgi(sahneeler, baslangiclar, segmentler, mix_wav, mp4, kart=kart)
     seo = bu.seo_paketi_uret(baslik=baslik, konu=konu, bolum_basliklari=bolum_basliklari, env=env)
     aciklama = _cocuk_aciklamasi(baslik, konu, bolum_basliklari, baslangiclar, seo, muzik)
+    if anket_ekle:  # birlesik 16:9 formati: bolum sonu A/B anketi aciklamaya eklenir
+        aciklama = aciklama + "\n\n" + BIRLESIK_ANKET
     cocuk_etiketleri = list(dict.fromkeys(
         (seo.get("etiketler") or []) + ["cocuk masali", "cocuk sarkilari", "cocuk cizgi film",
                                         "masal anlatimi", "cocuklara ozel", "aile dostu", "kids story"]))
     sonuc_detay = {**plan, "mp4": mp4, "kapak": kapak, "aciklama": aciklama,
-                   "sure_sn": round(toplam_sn, 1), "muzik": muzik}
+                   "sure_sn": round(toplam_sn, 1), "muzik": muzik,
+                   "format": "birlesik-16x9" if anket_ekle else "cizgi-film-16x9",
+                   "anket": BIRLESIK_ANKET if anket_ekle else None}
     if yukle:
         sys.path.insert(0, HERE)
         import youtube_yukleyici as yt
@@ -1244,13 +1254,30 @@ def cizgi_film_uret(konu=None, yukle=False, dry_run=False, env=None):
     return sonuc_detay
 
 
+def birlesik_uret(konu=None, yukle=False, dry_run=False, env=None):
+    """Birlesik 16:9 formati: cizgi motoru (kalin cizgili minimalist 2D karakterler,
+    dinamik sahne gecisleri, ekranda karaoke anahtar kelime vurgulari, akici dis
+    ses) + bolum sonu A/B anketi. Salı/Cuma/Cumartesi 17:00 TR uretim hattidir."""
+    sonuc = cizgi_film_uret(konu=konu, yukle=yukle, dry_run=dry_run, env=env, anket_ekle=True)
+    if isinstance(sonuc, dict):
+        sonuc.setdefault("format", "birlesik-16x9")
+        if dry_run and not sonuc.get("anket"):
+            sonuc["anket"] = BIRLESIK_ANKET
+    return sonuc
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="2D cocuk cizgi film ureticisi")
     ap.add_argument("--konu", default=None)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--yukle", action="store_true")
+    ap.add_argument("--birlesik", action="store_true",
+                    help="Birlesik 16:9 formati (bolum sonu A/B anketi dahil)")
     args = ap.parse_args(argv)
-    sonuc = cizgi_film_uret(konu=args.konu, yukle=args.yukle, dry_run=args.dry_run)
+    if args.birlesik:
+        sonuc = birlesik_uret(konu=args.konu, yukle=args.yukle, dry_run=args.dry_run)
+    else:
+        sonuc = cizgi_film_uret(konu=args.konu, yukle=args.yukle, dry_run=args.dry_run)
     print(json.dumps({k: v for k, v in sonuc.items() if k != "senaryo"}, ensure_ascii=False, indent=2))
     return 0
 
