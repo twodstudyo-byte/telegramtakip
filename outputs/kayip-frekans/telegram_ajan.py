@@ -967,8 +967,35 @@ def _safe_path(path):
     return p
 
 
+def _dosya_yolu_coz(path):
+    """Kisa yollari (data/xxx.json) gercek konumlara cozer.
+
+    Sira: proje koku (varsayilan) -> outputs/kayip-frekans/<rel> -> BASE/<rel>
+    -> data/ onekliyse BASE/<sadece dosya adi> (orn. data/hikaye_durumu.json ->
+    outputs/kayip-frekans/hikaye_durumu.json). Ilk var olan aday doner;
+    hicbiri yoksa varsayilan kok yolu doner (hata mesaji onu gosterir).
+    """
+    ham = str(path or "")
+    ilk = _safe_path(ham)  # proje disi yol burada PermissionError ile reddedilir
+    adaylar = [ilk]
+    if not os.path.isabs(ham):
+        rel = ham.replace("\\", "/")
+        for kok in (os.path.join(PROJECT_ROOT, "outputs", "kayip-frekans"), BASE):
+            aday = os.path.abspath(os.path.join(kok, rel))
+            if os.path.commonpath([aday, PROJECT_ROOT]) == PROJECT_ROOT and aday not in adaylar:
+                adaylar.append(aday)
+        if rel.startswith("data/"):
+            aday = os.path.join(BASE, os.path.basename(rel))
+            if aday not in adaylar:
+                adaylar.append(aday)
+    for a in adaylar:
+        if os.path.exists(a):
+            return a
+    return ilk
+
+
 def tool_dosya_oku(args):
-    p = _safe_path(args.get("path", ""))
+    p = _dosya_yolu_coz(args.get("path", ""))
     if not os.path.exists(p):
         return f"HATA: bulunamadi: {args.get('path')}"
     if os.path.isdir(p):
@@ -1038,8 +1065,9 @@ SYSTEM_PROMPT = (
     "Araç gerekiyorsa kullan; sonunda kısa özet ver. "
     "KRİTİK: Kullanıcı bir soru sorduğunda veya bilgi istediğinde kendini uzun uzun tanıtma; "
     "'Ne yapabilirim', 'Nasıl ilerleyelim', 'Kısa özet' gibi şablon listeler dökme. "
-    "Bunun yerine doğrudan ilgili JSON/kod dosyasını (ör. data/hikaye_durumu.json, "
-    "data/onay_bekleyen.json, data/yayin_gecmisi.json) dosya_oku aracıyla okuyup "
+    "Bunun yerine doğrudan ilgili veri dosyasını (outputs/kayip-frekans/hikaye_durumu.json, "
+    "data/onay_bekleyen.json, data/yayin_gecmisi.json, data/bekleyen_duzeltme.json, "
+    "data/yayin_kuyrugu.json) dosya_oku aracıyla okuyup "
     "YALNIZCA sorulan sorunun net, kısa ve doğrudan cevabını ver. "
     "dosya_oku/komut_calistir çıktısındaki JSON/ham veriyi kullanıcıya asla ham gösterme; "
     "mutlaka 2-3 cümlelik akıcı ve anlaşılır Türkçe bir özet olarak yanıtla."
