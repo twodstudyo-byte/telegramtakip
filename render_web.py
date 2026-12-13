@@ -27,23 +27,21 @@ URETIM_TETIKLEYICILERI = {
 
 
 def _uretim_tetikleyici(metin):
-    """Uretim tetikleyicisi yalnizca TAM komut eslesmesinde kabul edilir.
+    """Uretim tetikleyicisi yalnizca '/' ile baslayan kesin komutta kabul edilir.
 
-    Mesajda rastgele 'belgesel/cizgi film/bolum' gecmesi uretim baslatmaz;
-    telegram_ajan.py ile birebir ayni kural uygulanir.
+    Mesajda rastgele 'belgesel/cizgi film/bolum' gecmesi (veya slashsiz tam
+    cumleler) uretim baslatmaz; telegram_ajan.py ile birebir ayni kural.
     """
     import re as _re_tetik
     t = str(metin or "").replace("İ", "i").replace("I", "ı").lower()
     t = _re_tetik.sub(r"\s+", " ", t).strip()
-    if not t:
+    if not t.startswith("/"):
         return None
-    if t.startswith("/"):
-        parcalar = t.split()
-        ilk = parcalar[0].split("@")[0]
-        if len(parcalar) == 1 and ilk in URETIM_TETIKLEYICILERI:
-            return URETIM_TETIKLEYICILERI[ilk]
-        return None
-    return URETIM_TETIKLEYICILERI.get(t)
+    parcalar = t.split()
+    ilk = parcalar[0].split("@")[0]
+    if len(parcalar) == 1 and ilk in ("/belgesel", "/cizgifilm", "/bolum"):
+        return {"belgesel": "belgesel", "cizgifilm": "cizgi", "bolum": "bolum"}[ilk[1:]]
+    return None
 
 
 def _kesin_onay(metin):

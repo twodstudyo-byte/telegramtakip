@@ -1419,48 +1419,12 @@ def _provider_call(name, fn, cfg, user_text, errs):
         return None
 
 
-def _kisa_sohbet_yaniti(text):
-    """Kisa selamlama/veda/tesekkur mesajlarina arac cagirmadan tek adimlik yanit.
-
-    Eylem kelimesi iceren (uret/yap/listele/oku/kontrol...) mesajlar bu yoldan
-    GECMEZ; normal LLM + tool zincirine gider.
-    """
-    t = _tr_norm(text)
-    if not t:
-        return None
-    kelimeler = t.split()
-    if len(kelimeler) > 6:
-        return None
-    eylem = ("uret", "hazirla", "yap", "baslat", "listele", "oku", "yaz", "gonder", "kontrol",
-             "durum", "video", "belgesel", "temizle", "sil", "duzelt", "ara", "bul", "cek")
-    if any(k in kelimeler for k in eylem):
-        return None
-    tesekkur = any(k in t for k in ("tesekkur", "sagol", "eyvallah", "thank"))
-    nasil = any(k in t for k in ("nasilsin", "nasılsın", "naber", "ne haber", "iyi misin"))
-    selam = any(t.startswith(p) or p in kelimeler for p in
-                ("merhaba", "selam", "gunaydin", "iyi gunler", "iyi aksamlar", "iyi geceler",
-                 "hello", "hey", "hi"))
-    veda = any(k in t for k in ("gorusuruz", "iyi geceler", "hoşça kal", "hosca kal"))
-    if nasil:
-        return "İyilik, senden naber? Bir işin olursa buradayım, çekinmeden yaz."
-    if tesekkur and not selam:
-        return "Rica ederim, ne demek. Başka bir şey olursa yaz."
-    if veda and not selam:
-        return "Görüşürüz, kendine iyi bak!"
-    if selam:
-        return "Merhaba! Nasıl yardımcı olabilirim?"
-    return None
-
-
 def llm_turn(cfg, user_text):
     """Sessiz coklu-model zinciri: Gemini -> Cerebras -> Groq -> OpenRouter (free).
 
     Her saglayici 429/500/502/503'te 1,5 sn bekleyip 1 kez tekrar denenir; yine duserse
     sonraki saglayiciya gecilir. Hepsi duserse admin'e hata ozeti uyarisi gonderilir.
     """
-    _kisa = _kisa_sohbet_yaniti(user_text)
-    if _kisa:
-        return _kisa
     errs = []
     _order = [("Gemini", cfg.get("gemini"), llm_turn_gemini),
               ("Cerebras", cfg.get("cerebras"), llm_turn_cerebras),
@@ -1602,23 +1566,21 @@ URETIM_TETIKLEYICILERI = {
 
 
 def _uretim_tetikleyici(text):
-    """Manuel uretim tetikleyicisi YALNIZCA tam komut eslesmesinde kabul edilir.
+    """Uretim tetikleyicisi YALNIZCA '/' ile baslayan kesin komutta kabul edilir.
 
-    Mesajda rastgele "belgesel/cizgi film/bolum" gecmesi uretim BASLATMAZ;
-    onlar normal sohbet/ajan gorevi olarak islenir. Slash komutlarinda
-    @botname eki dusurulur; metin komutlari tam eslesme ister.
+    Mesajda rastgele "belgesel/cizgi film/bolum" gecmesi (veya 'belgesel üret'
+    gibi slash'siz cumleler) uretim BASLATMAZ; onlar llm_turn'a gider.
+    Slash komutlarinda @botname eki dusurulur; tam eslesme (tek token) ister.
     """
     t = str(text or "").replace("İ", "i").replace("I", "ı").lower()
     t = re.sub(r"\s+", " ", t).strip()
-    if not t:
+    if not t.startswith("/"):
         return None
-    if t.startswith("/"):
-        parcalar = t.split()
-        ilk = parcalar[0].split("@")[0]
-        if len(parcalar) == 1 and ilk in URETIM_TETIKLEYICILERI:
-            return URETIM_TETIKLEYICILERI[ilk]
-        return None
-    return URETIM_TETIKLEYICILERI.get(t)
+    parcalar = t.split()
+    ilk = parcalar[0].split("@")[0]
+    if len(parcalar) == 1 and ilk in ("/belgesel", "/cizgifilm", "/bolum"):
+        return {"belgesel": "belgesel", "cizgifilm": "cizgi", "bolum": "bolum"}[ilk[1:]]
+    return None
 
 
 def _belgesel_komutu(text):
@@ -1758,24 +1720,9 @@ def _belgesel_onayla(cfg, chat_id, doc):
                     f"{(sonuc or {}).get('neden') or (sonuc or {}).get('hata') or 'bilinmiyor'})")
 
 
-def _hizli_komut(text):
-    """Net onay/red komutuysa ('onay'|'iptal'|'degistir') don; LLM'e hic gonderilmez.
-
-    Video onayi SIKI filtredir: mesajin TAMAMI (strip().lower()) şu ifadelerden
-    birine esitse tetiklenir: "onayla", "yayınla", "yayinla", "/onayla", "/yayinla".
-    Uzun cumlelerin icindeki "ok", "al", "evet", "olsun" gibi kelimeler asla
-    onay sayilmaz. Red her zaman onaydan once degerlendirilir.
-    """
-    joined = _tr_norm(text)
-    if not joined:
-        return None
-    if any(k in joined for k in ("iptal", "reddet", "vazgec", "hayir")):
-        return "iptal"
-    if "degistir" in joined:
-        return "degistir"
-    if _kesin_onay(text):
-        return "onay"
-    return None
+# NOT: Eski kelime-tabanli on filtreler (_hizli_komut vb.) tamamen kaldirildi.
+# Yonlendirme: yalnizca '/' kesin komutlar (bkz. main dongusu) veya tek kelimelik
+# kesin onay (_kesin_onay) dogrudan islenir; gerisi istisnasiz llm_turn'a gider.
 
 
 def main():
@@ -1848,9 +1795,9 @@ def main():
                         _oto.bekleyen_duzeltmeyi_iptal_et()
                     send_message(cfg, chat_id, "Bekleyen güncelleme iptal edildi")
                     continue
-                # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
-                _komut = _hizli_komut(text)
-                if _komut == "onay":
+                # Kesin komut yonlendirmesi: yalnizca /komutlar veya tek kelimelik kesin onay;
+                # gerisi (kelime gecen tum cumleler dahil) dogrudan llm_turn'a gider.
+                if _kesin_onay(text):
                     send_message(cfg, chat_id,
                                  "Onay alındı, video GitHub'dan çekiliyor ve Instagram + YouTube'a yükleniyor...")
                     # Belgesel onayi: normal bekleyen yoksa uzun-format belgeseli yukle.
@@ -1892,23 +1839,6 @@ def main():
                         if not (link and "engellendi" in str(link)):
                             send_message(cfg, chat_id,
                                          f"Yayınlandı.\n{link or ('Medya ID: ' + str(mid))}")
-                    continue
-                if _komut == "iptal":
-                    if pend:
-                        _st = load_pending()
-                        _iptal_bolum = pend.get("bolum_no")
-                        _st.pop("pending", None)
-                        _st["durum"] = "iptal"
-                        _st["son_yayin"] = {"durum": "iptal", "bolum_no": _iptal_bolum,
-                                            "iptal_at": datetime.now().isoformat(timespec="seconds")}
-                        save_pending(_st)  # uzak kayit da iptal olarak guncellenir
-                        send_message(cfg, chat_id, "Tamam, bekleyen video iptal edildi. Yeni bölümde görüşmek üzere!")
-                    else:
-                        send_message(cfg, chat_id, "İptal edilecek bekleyen video yok.")
-                    continue
-                if _komut == "degistir":
-                    send_message(cfg, chat_id,
-                                 "Tabii, neyi değiştireyim? Düzeltme notunu yaz, bekleyen video dursun, hemen düzenleyeyim.")
                     continue
                 _tetik = _uretim_tetikleyici(text)
                 if _tetik == "belgesel":
