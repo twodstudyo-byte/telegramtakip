@@ -105,6 +105,8 @@
   sonraki sağlayıcıya geçilir, hepsi düşerse admin'e hata özeti uyarısı gider.
   `auto_producer.py` senaryo/profil zinciri: Cerebras → Groq → SambaNova →
   Mistral → Gemini → OpenRouter.
+  **Aktif modeller:** Groq `llama-3.3-70b-versatile`, Cerebras `llama-3.3-70b`.
+  Eski `llama-3.1-70b-versatile` modeli kullanılmamalıdır.
   Diğer kullanıcılar yoksayılır. (Yerel botlar production sırasında kapalı tutulur;
   bulut iş akışları önizleme gönderimini tek seferlik API çağrısıyla yapar.)
 - Yorumlar: yayınlanmış **tüm** videolar taranır; yanıtlar karakter ağzından asla

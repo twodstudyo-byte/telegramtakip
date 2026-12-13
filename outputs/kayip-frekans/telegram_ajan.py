@@ -1511,10 +1511,82 @@ def _tr_norm(s):
     return re.sub(r"[^a-z0-9 ]+", " ", t).strip()
 
 
-# Normalize edilmis metinde alt-dizge (substring) olarak aranacak onay anahtarlari.
+# SIKI onay filtresi: video yayin onayi YALNIZCA mesajin tamamina (strip+lower)
+# bu ifadelerden biri esitse tetiklenir. Cumle ici "ok/evet/tamam/olsun" vb. asla onay sayilmaz.
+KESIN_ONAY_KELIMELERI = ("onayla", "yayınla", "yayinla", "/onayla", "/yayinla")
+# Geriye donuk sabitler (artik onay tetikleyicisi olarak KULLANILMAZ):
 _ONAY_ANAHTARLARI = ("onay", "onayliyorum", "yayinla", "evet", "tamam")
-# Eski tam-kelime onaylari (bunlar alt-dizge olarak her metinde aranmaz; or. "ok").
 _ESKI_ONAY_KELIMELERI = ("paylas", "oldu", "gpu", "ok", "approve")
+
+
+def _kesin_onay(text):
+    """Mesaj TAMAMI (strip().lower()) onay kelimelerinden biriyse True."""
+    return str(text or "").strip().lower() in KESIN_ONAY_KELIMELERI
+
+
+def _slash_komut(text):
+    """'/durum' veya '/kota' ise (bot kullanicisi eki @bot dahil) komutu dondurur."""
+    t = str(text or "").strip().lower()
+    if not t:
+        return None
+    ilk = t.split()[0].split("@")[0]
+    return ilk if ilk in ("/durum", "/kota") else None
+
+
+def _durum_ozeti():
+    """LLM'siz hizli durum: saglik kontrolu ozeti + son commit."""
+    satirlar = []
+    try:
+        _saglik = os.path.join(BASE, "saglik_kontrol.py")
+        r = subprocess.run([sys.executable, _saglik], cwd=PROJECT_ROOT,
+                           capture_output=True, text=True, timeout=300)
+        _cikti = (r.stdout or "") + (r.stderr or "")
+        _ozet = [ln for ln in _cikti.splitlines()
+                 if ln.startswith("==") or ln.startswith("  ") or ln.startswith("SONUC")]
+        satirlar.append("\n".join(_ozet[:30]) if _ozet else _cikti[-1200:])
+    except Exception as e:
+        satirlar.append(f"Saglik kontrolu calistirilamadi: {e}")
+    try:
+        import shutil as _sh
+        _git = _sh.which("git") or r"C:\Program Files\Git\bin\git.exe"
+        r = subprocess.run([_git, "log", "-1", "--oneline"], cwd=PROJECT_ROOT,
+                           capture_output=True, text=True, timeout=30)
+        satirlar.append(f"Son commit: {(r.stdout or '').strip() or 'bilgi yok'}")
+    except Exception:
+        satirlar.append("Son commit: bilgi yok")
+    return ("Durum raporu:\n" + "\n".join(satirlar))[:3500]
+
+
+def _kota_ozeti(cfg=None):
+    """LLM'siz hizli kota: ElevenLabs kalan karakter kotasi."""
+    try:
+        _env = ig.load_env() if _ig_env_hatasiz() else {}
+    except Exception:
+        _env = {}
+    key = str((_env or {}).get("ELEVENLABS_API_KEY") or "").strip()
+    if not key:
+        return "ElevenLabs kotasi sorgulanamadi: ELEVENLABS_API_KEY tanimli degil."
+    try:
+        r = requests.get("https://api.elevenlabs.io/v1/user/subscription",
+                         headers={"xi-api-key": key, "User-Agent": UA}, timeout=60)
+        r.raise_for_status()
+        j = r.json()
+        limit = int(j.get("character_limit") or 0)
+        kullanilan = int(j.get("character_usage") or j.get("character_count") or 0)
+        kalan = max(0, limit - kullanilan)
+        return (f"ElevenLabs kota: kalan {kalan} / toplam {limit} karakter "
+                f"(kullanilan {kullanilan})")
+    except Exception as e:
+        _kod = getattr(getattr(e, "response", None), "status_code", None)
+        return f"ElevenLabs kotasi alinamadi: HTTP {_kod or '?'} ({str(e)[:180]})"
+
+
+def _ig_env_hatasiz():
+    try:
+        _ = ig.load_env()
+        return True
+    except Exception:
+        return False
 
 
 def _belgesel_komutu(text):
@@ -1590,25 +1662,19 @@ def _belgesel_onayla(cfg, chat_id, doc):
 def _hizli_komut(text):
     """Net onay/red komutuysa ('onay'|'iptal'|'degistir') don; LLM'e hic gonderilmez.
 
-    Mesaj normalize (Turkce ı/i duyarsiz) bicimde onay anahtarlarindan birini
-    ICERIYORSA kelime sayisina bakilmaksizin dogrudan hizli onay tetiklenir:
-    "onay", "onayliyorum", "yayinla", "evet", "tamam".
-    Red/onay-olumsuzlama her zaman onaydan once degerlendirilir.
+    Video onayi SIKI filtredir: mesajin TAMAMI (strip().lower()) şu ifadelerden
+    birine esitse tetiklenir: "onayla", "yayınla", "yayinla", "/onayla", "/yayinla".
+    Uzun cumlelerin icindeki "ok", "al", "evet", "olsun" gibi kelimeler asla
+    onay sayilmaz. Red her zaman onaydan once degerlendirilir.
     """
     joined = _tr_norm(text)
     if not joined:
         return None
-    words = joined.split()
     if any(k in joined for k in ("iptal", "reddet", "vazgec", "hayir")):
         return "iptal"
     if "degistir" in joined:
         return "degistir"
-    # Olumsuzlama ("onaylama", "yayinlama"...) yanlislikla onay sayilmasin.
-    if any(k in joined for k in ("onaylama", "onaylamiyorum", "yayinlama")):
-        return None
-    if any(k in joined for k in _ONAY_ANAHTARLARI):
-        return "onay"
-    if any(w in words for w in _ESKI_ONAY_KELIMELERI):
+    if _kesin_onay(text):
         return "onay"
     return None
 
@@ -1659,6 +1725,14 @@ def main():
             low = text.lower()
             pend = load_pending().get("pending")
             try:
+                # LLM'siz hizli komutlar: /durum ve /kota dogrudan Python'dan yanitlanir.
+                _slash = _slash_komut(text)
+                if _slash == "/durum":
+                    send_message(cfg, chat_id, _durum_ozeti())
+                    continue
+                if _slash == "/kota":
+                    send_message(cfg, chat_id, _kota_ozeti(cfg))
+                    continue
                 # Hizli komut bypass: AI cagrisi yapmadan kural tabanli onay/iptal (kotadan bagimsiz)
                 _komut = _hizli_komut(text)
                 if _komut == "onay":

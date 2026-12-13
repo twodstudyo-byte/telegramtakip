@@ -16,6 +16,18 @@ _AKTIF_DIZI = os.path.join(_HERE, "outputs", "kayip-frekans")
 sys.path.insert(0, _AKTIF_DIZI)
 
 
+KESIN_ONAY_KELIMELERI = ("onayla", "yayınla", "yayinla", "/onayla", "/yayinla")
+
+
+def _kesin_onay(metin):
+    """Video onay filtresi: mesajin TAMAMI (strip().lower()) kesin onay kelimesiyse True.
+
+    telegram_ajan.py ile birebir ayni kural; uzun cumlelerdeki 'ok/evet/tamam'
+    gecmeleri kesinlikle onay sayilmaz.
+    """
+    return str(metin or "").strip().lower() in KESIN_ONAY_KELIMELERI
+
+
 def _agent_loop():
     while True:
         try:
