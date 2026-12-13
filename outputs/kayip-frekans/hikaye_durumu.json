@@ -17,8 +17,8 @@
     "A": 2,
     "B": 0
   },
-  "toplam_yorum": 3,
-  "gecersiz_sayisi": 1,
+  "toplam_yorum": 4,
+  "gecersiz_sayisi": 2,
   "kazanan": null,
   "kullanici_oylari": {
     "instagram:ayas.cngz": "A",
@@ -118,6 +118,7 @@
     "18036097106682087",
     "18077064782494876",
     "18112083107194691",
+    "18122869970053958",
     "18130381057807040",
     "18151737664563929",
     "18174673489483554",
@@ -185,6 +186,6 @@
     }
   },
   "son_islem": "topluluk_yenilendi",
-  "son_guncelleme": "2026-12-13T12:05:22",
+  "son_guncelleme": "2026-12-13T13:58:36",
   "son_yayinlanan_bolum": 2
 }
