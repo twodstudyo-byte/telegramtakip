@@ -1706,7 +1706,11 @@ def main():
         video_dosyasi = cozulen_video_dosyasi(args, mp4)
         r = ig.yayinla_akis(video_dosyasi=video_dosyasi, video_url=getattr(args, "video_url", None),
                             baslik=args.baslik, seri_no=args.seri_no, bolum_no=args.bolum_no,
-                            kaynak=src_frame, seri_adi=args.seri_adi)
+                            kaynak=src_frame, seri_adi=args.seri_adi,
+                            caption=ig.dinamik_caption(bolum_no=args.bolum_no, baslik=args.baslik,
+                                                       seri_adi=args.seri_adi,
+                                                       aciklama=(meta or {}).get("aciklama") or (meta or {}).get("ozet"),
+                                                       secenekler=(meta or {}).get("secenekler")))
         if r.get("dry_run"):
             print("Not: Token yok/kuru calisma - payload yukarida basilip birakildi. Yayin icin .env'e IG anahtarlari gerekli.")
         else:

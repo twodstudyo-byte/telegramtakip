@@ -790,7 +790,11 @@ def publish_pending(cfg):
     try:
         r = igf.yayinla_akis(video_dosyasi=pend.get("mp4"), baslik=pend.get("baslik") or "BÖLÜM",
                              seri_no=pend.get("seri_no", 1), bolum_no=pend.get("bolum_no", 1),
-                             seri_adi=pend.get("seri_adi"), kapak_dosyasi=pend.get("kapak"))
+                             seri_adi=pend.get("seri_adi"), kapak_dosyasi=pend.get("kapak"),
+                             caption=igf.dinamik_caption(bolum_no=pend.get("bolum_no", 1),
+                                                         baslik=pend.get("baslik") or "",
+                                                         seri_adi=pend.get("seri_adi"),
+                                                         aciklama=pend.get("aciklama") or ""))
     except Exception as e:
         # Instagram hata verse bile YouTube bagimsiz yuklenmeye devam eder (asagida).
         _ig_hata = f"{type(e).__name__}: {str(e)[:300]}"

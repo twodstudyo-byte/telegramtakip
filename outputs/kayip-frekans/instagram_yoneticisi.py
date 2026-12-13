@@ -891,6 +891,61 @@ def _kilit_gecmise_yaz(baslik, bolum_no, media_id):
         pass
 
 
+def dinamik_caption(bolum_no=1, baslik="", seri_adi=None, aciklama=None, secenekler=None, state=None):
+    """O an yayinlanan bolumden dinamik Instagram caption uretir (sabit eski bolum metni yok).
+
+    Icerik: seri + bolum rozeti, o bolumun basligi, ozeti/aciklamasi, o bolume ozel
+    A/B oy sorusu (varsa) ve dinamik etiketler. Aciklama parametrede A/B satirlari
+    zaten varsa ikinci kez eklenmez.
+    """
+    import re as _recap
+    try:
+        bolum_no = int(bolum_no or 1)
+    except Exception:
+        bolum_no = 1
+    if state is None:
+        try:
+            state = load_state()
+        except Exception:
+            state = {}
+    sec = dict(secenekler or {})
+    if not sec and isinstance(state, dict) and int(state.get("bolum") or 0) == bolum_no:
+        sec = state.get("secenekler") or {}
+    ozet_raw = str(aciklama or "").strip()
+    ozet = ozet_raw.split("\n\n")[0].strip()[:300] if ozet_raw else ""
+    if not ozet and isinstance(state, dict) and int(state.get("bolum") or 0) == bolum_no:
+        ozet = str(state.get("seed_kanca") or state.get("bolum_adi") or "").strip()[:300]
+    baslik_temiz = str(baslik or "").strip()
+    seri = (seri_adi or (state or {}).get("seri") or "KAYIP FREKANS").strip()
+    satirlar = [f"{seri} • BÖLÜM {bolum_no}"]
+    if baslik_temiz:
+        satirlar.append(baslik_temiz)
+    if ozet:
+        satirlar.append(ozet)
+    if sec.get("A") and sec.get("B") and str(sec["A"]) not in ozet_raw:
+        satirlar += ["", f"A) {sec['A']}", f"B) {sec['B']}"]
+    elif sec.get("A") and sec.get("B"):
+        satirlar += ["", f"A) {sec['A']}", f"B) {sec['B']}"]
+    satirlar += ["", "Sen olsan ne yapardın? Yorumlara A veya B yaz!"]
+    # Dinamik etiketler: baslik/ozet kelimelerinden + bolum etiketi
+    etiketler, gorulen = [], set()
+    for kelime in _recap.findall(r"[A-Za-zÇÖÜĞŞİıçöüğş]{4,}", f"{baslik_temiz} {ozet}"):
+        k = kelime.lower()
+        if k in gorulen or k in ("bolum", "bölüm", "kayıp", "kayip"):
+            continue
+        gorulen.add(k)
+        etiketler.append("#" + _recap.sub(r"[^a-z0-9]", "", k.replace("ı", "i").replace("ş", "s")
+                                          .replace("ğ", "g").replace("ü", "u").replace("ö", "o").replace("ç", "c")))
+        if len(etiketler) >= 6:
+            break
+    for t in ("kayipfrekans", f"bolum{bolum_no}", "interaktifhikaye", "twodstudyo", "kesif", "gizem"):
+        if ("#" + t) not in gorulen:
+            gorulen.add("#" + t)
+            etiketler.append("#" + t)
+    satirlar += ["", " ".join(etiketler[:12])]
+    return "\n".join(satirlar)[:2200]
+
+
 def yayinla_akis(video_dosyasi=None, video_url=None, baslik="GELECEKTEN ANONS MU?",
                 seri_no=1, bolum_no=1, kaynak=None, caption=None, kuru_calistir=False, seri_adi=None,
                 kapak_dosyasi=None):
@@ -916,9 +971,8 @@ def yayinla_akis(video_dosyasi=None, video_url=None, baslik="GELECEKTEN ANONS MU
         print("KAPAK YUKLEME BASARISIZ:", e)
         kapak_url = None
     if caption is None:
-        cap_path = os.path.join(BASE, "instagram_caption.txt")
-        caption = open(cap_path, encoding="utf-8").read().strip() if os.path.exists(cap_path) else \
-            f"{state.get('bolum_adi','')} | {seri_adi or ('SERİ ' + str(seri_no))} • BÖLÜM {bolum_no}"
+        # Sabit eski bolum caption dosyasi KULLANILMAZ: o an yayinlanan bolumden dinamik uretilir.
+        caption = dinamik_caption(bolum_no=bolum_no, baslik=baslik, seri_adi=seri_adi, state=state)
     if video_dosyasi and not video_url:
         try:
             video_url = gecici_https_yukle(video_dosyasi)
