@@ -564,8 +564,12 @@ def kapak_cizgi_uret(baslik, kart, cikti, env=None):
     d = ImageDraw.Draw(img, "RGBA")
     d.rounded_rectangle([60, 48, 1860, 210], radius=36, fill=(255, 248, 220, 225),
                         outline=(255, 140, 66, 255), width=7)
-    d.text((960, 128), _kapak_yazisi(baslik),
-           fill=(38, 70, 83, 255), font=bu._font(72), anchor="mm",
+    _yazi = _kapak_yazisi(baslik)
+    _boyut = 72
+    while _boyut > 28 and d.textlength(_yazi, font=bu._font(_boyut)) > 1728:  # %10 guvenlik marji
+        _boyut -= 4
+    d.text((960, 128), _yazi,
+           fill=(38, 70, 83, 255), font=bu._font(_boyut), anchor="mm",
            stroke_width=3, stroke_fill=(255, 248, 220, 255))
     os.makedirs(os.path.dirname(cikti), exist_ok=True)
     img.convert("RGB").save(cikti, quality=92)
